@@ -67,6 +67,11 @@ tree = ["**/__pycache__"]
 #   install without build isolation.
 # Both first: submodules, requirements.txt (pinned; torch and Triton deliberately absent),
 # SETUPTOOLS_SCM_PRETEND_VERSION cleared, AITER_USE_SYSTEM_TRITON=1.
+# FlyDSL stays the image's (ww48 sorted1128/0001, AITER main 5bb98ce7 on an image with 0.5.0):
+# AITER pins flydsl==0.5.3 in requirements.txt (filtered out here) and its setup.py
+# pip-installs that pin during an editable install when the version differs, which no pip
+# flag stops; the recipe records the image's version in $STATE/flydsl_image_version and
+# reinstalls it (from PyPI, --no-deps) afterwards.  Move FlyDSL on purpose, not as a side effect.
 # Deliberate differences from the Dockerfile:
 # - No PREBUILD_KERNELS: the image prebuilds every kernel (hours); here they JIT-build on
 #   first use into the tree's aiter/jit, so each tree keeps its own.  Same kernels; the
@@ -94,20 +99,44 @@ git -c submodule.alternateLocation=superproject -c submodule.alternateErrorStrat
     submodule update --init --recursive
 unset SETUPTOOLS_SCM_PRETEND_VERSION   # aiter's version from its own commit, not sglang's
 export AITER_USE_SYSTEM_TRITON=1       # build against the venv's Triton
-python3 -m pip install --no-cache-dir -q -r requirements.txt
+# Keep the image's FlyDSL: requirements.txt pins one, and setup.py, in editable mode,
+# pip-installs its own pin whenever the installed version differs (--no-deps does not stop it).
+if [ ! -s "$STATE/flydsl_image_version" ]; then
+    { python3 -m pip show flydsl 2>/dev/null || true; } | sed -n 's/^Version: //p' >"$STATE/flydsl_image_version"
+fi
+FLYDSL_KEEP="$(cat "$STATE/flydsl_image_version")"
+grep -v -i '^[[:space:]]*flydsl' requirements.txt >"$STATE/requirements.txt" || true
+python3 -m pip install --no-cache-dir -q -r "$STATE/requirements.txt"
 GPU_ARCHS="$GPU_ARCH" python3 setup.py build_ext --inplace
 GPU_ARCHS="$GPU_ARCH" python3 -m pip install --no-cache-dir --no-deps --no-build-isolation -q \
     --config-settings editable_mode=compat -e .
+FLYDSL_NOW="$({ python3 -m pip show flydsl 2>/dev/null || true; } | sed -n 's/^Version: //p')"
+if [ -n "$FLYDSL_KEEP" ] && [ "$FLYDSL_NOW" != "$FLYDSL_KEEP" ]; then
+    echo "aiter's setup.py replaced FlyDSL $FLYDSL_KEEP with ${FLYDSL_NOW:-nothing}; reinstalling the image's $FLYDSL_KEEP"
+    python3 -m pip install --no-cache-dir --no-deps -q "flydsl==$FLYDSL_KEEP"
+fi
 '''
 gfx1250 = '''
 git -c submodule.alternateLocation=superproject -c submodule.alternateErrorStrategy=info \
     submodule update --init --recursive
 unset SETUPTOOLS_SCM_PRETEND_VERSION   # aiter's version from its own commit, not sglang's
 export AITER_USE_SYSTEM_TRITON=1       # build against the venv's Triton
-python3 -m pip install --no-cache-dir -q -r requirements.txt
+# Keep the image's FlyDSL: requirements.txt pins one, and setup.py, in editable mode,
+# pip-installs its own pin whenever the installed version differs (--no-deps does not stop it).
+if [ ! -s "$STATE/flydsl_image_version" ]; then
+    { python3 -m pip show flydsl 2>/dev/null || true; } | sed -n 's/^Version: //p' >"$STATE/flydsl_image_version"
+fi
+FLYDSL_KEEP="$(cat "$STATE/flydsl_image_version")"
+grep -v -i '^[[:space:]]*flydsl' requirements.txt >"$STATE/requirements.txt" || true
+python3 -m pip install --no-cache-dir -q -r "$STATE/requirements.txt"
 export PATH="$PATH:${ROCM_HOME:-/opt/rocm}/llvm/bin"
 ENABLE_CK=0 GPU_ARCHS="$GPU_ARCH" python3 setup.py build_ext --inplace
 ENABLE_CK=0 GPU_ARCHS="$GPU_ARCH" python3 -m pip install --no-cache-dir --no-deps --no-build-isolation -q -e .
+FLYDSL_NOW="$({ python3 -m pip show flydsl 2>/dev/null || true; } | sed -n 's/^Version: //p')"
+if [ -n "$FLYDSL_KEEP" ] && [ "$FLYDSL_NOW" != "$FLYDSL_KEEP" ]; then
+    echo "aiter's setup.py replaced FlyDSL $FLYDSL_KEEP with ${FLYDSL_NOW:-nothing}; reinstalling the image's $FLYDSL_KEEP"
+    python3 -m pip install --no-cache-dir --no-deps -q "flydsl==$FLYDSL_KEEP"
+fi
 '''
 
 [aiter.clean]
