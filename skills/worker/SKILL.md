@@ -131,8 +131,9 @@ hook**, which fires after the warm-ups are awaited and just before the burst
 `range_ratio`; `oaka/README.md`). It does the standard capture below and keeps everything in
 the task dir: the warm run, the traces, each capture's steps in `state.json`, a
 `record.json` of every request and arm with its completion count, `captures.csv`. Run it in a
-plan of its own, after the throughput sweep: oaka sets `SGLANG_PROFILE_V2=1` on the server it
-profiles (that is oaka's, not an override of the profile), and `check` flags fixed-seq
+plan of its own, after the throughput sweep: oaka sets `SGLANG_PROFILE_V2=1` and a local
+`SGLANG_ADMIN_API_KEY` (newer SGLang refuses `/start_profile` without one) on the server it
+profiles (both oaka's, not overrides of the profile), and `check` flags fixed-seq
 numbers taken from such a server. Do not hand-write a driver around it any more: if a task
 needs what the trace client cannot do (another window, step count, a mixed capture), stop and
 say what oaka would need. Exit 3 = a point still incomplete after 3 passes; exit 1 at the

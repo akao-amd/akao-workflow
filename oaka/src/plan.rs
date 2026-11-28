@@ -220,6 +220,13 @@ impl ClientSpec {
 /// every server a trace client profiles, as it sets HIP_VISIBLE_DEVICES (CUDA_ on NVIDIA).
 pub const PROFILER_ENV: (&str, &str) = ("SGLANG_PROFILE_V2", "1");
 
+/// The admin key a traced server gets and the trace driver sends (`Authorization: Bearer`).
+/// SGLang since sgl-project/sglang#52929 (in base1128, 460758f94e) refuses `/start_profile`
+/// unless the server has an admin key (403, even with none set), and with one set it also
+/// guards `/flush_cache`.  A fixed local value, not a credential: the server listens on
+/// 127.0.0.1 and lives for one step.  Older SGLang ignores the variable and the header.
+pub const TRACE_ADMIN_KEY: (&str, &str) = ("SGLANG_ADMIN_API_KEY", "oaka-trace-local");
+
 impl Plan {
     /// A trace client profiles this server.
     pub fn traced(&self, server: &str) -> bool {
@@ -548,13 +555,14 @@ pub fn check_plan(dir: &Path, plan: Plan, lib: &Library, machine: &Machine) -> R
                         s.effective.engine.as_str()
                     );
                 }
-                let (var, want) = PROFILER_ENV;
-                if let Some((_, v)) = s.effective.env.iter().find(|(k, _)| k == var) {
-                    if v != want {
-                        bail!(
-                            "{at}: server {} sets {var}={v}; a trace needs {var}={want}, which oaka sets",
-                            s.name
-                        );
+                for (var, want) in [PROFILER_ENV, TRACE_ADMIN_KEY] {
+                    if let Some((_, v)) = s.effective.env.iter().find(|(k, _)| k == var) {
+                        if v != want {
+                            bail!(
+                                "{at}: server {} sets {var}={v}; a trace needs {var}={want}, which oaka sets",
+                                s.name
+                            );
+                        }
                     }
                 }
             }
@@ -1139,6 +1147,14 @@ server = "a"
             ),
             Machine::default(),
             "client #3 (trace): server a sets SGLANG_PROFILE_V2=0; a trace needs SGLANG_PROFILE_V2=1, which oaka sets",
+        );
+        bad(
+            &trace("").replace(
+                "page-size = 64",
+                "page-size = 64\n[server.env]\nSGLANG_ADMIN_API_KEY = 'mine'",
+            ),
+            Machine::default(),
+            "server a sets SGLANG_ADMIN_API_KEY=mine; a trace needs SGLANG_ADMIN_API_KEY=oaka-trace-local, which oaka sets",
         );
         fs::write(lib.profile_path("m/vllm"), "extends = 'm/base'\nengine = 'vllm'\n").unwrap();
         bad(

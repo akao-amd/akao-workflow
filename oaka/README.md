@@ -143,8 +143,10 @@ A `trace` client captures SGLang GPU traces (Chrome/Perfetto, one file per TP ra
 of its points' steady state; the capture practice is fixed policy, like fixed-seq's client
 (the worker skill's "Profiling" gives the reasons):
 - oaka sets `SGLANG_PROFILE_V2=1` on the server (profiler V2 captures by stage; v1 ignores the
-  stage and overwrites prefill traces).  Only SGLang servers; a plan or profile setting
-  another value is refused.  Fixed-seq numbers from the same server are flagged by `check`:
+  stage and overwrites prefill traces), and `SGLANG_ADMIN_API_KEY=oaka-trace-local`, which the
+  driver and probe send as `Authorization: Bearer` (SGLang since sgl-project/sglang#52929 answers
+  `/start_profile` with 403 without an admin key; a fixed local value, not a credential).  Only
+  SGLang servers; a plan or profile setting another value of either is refused.  Fixed-seq numbers from the same server are flagged by `check`:
   a trace's own warm run is its point's number.
 - First, once per client, `scripts/trace_probe.py` checks the profiler's rules on the live
   server with throwaway requests (a capture ends at the next change of stage; `num_steps` 9

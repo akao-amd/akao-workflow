@@ -122,9 +122,12 @@ export PYTHONPATH={{ pythonpath | q }}${PYTHONPATH:+:$PYTHONPATH}
 export {{ kv[0] }}={{ kv[1] | q }}
 {% endfor %}
 {% if profiler_env %}
-# A trace client profiles this server: SGLang's profiler V2, which captures by stage (oaka's,
-# like the visible devices; not part of the profile).
-export {{ profiler_env }}
+# A trace client profiles this server: SGLang's profiler V2, which captures by stage, and the
+# local admin key its /start_profile and /flush_cache need since sgl-project/sglang#52929 (the
+# trace driver sends it; not a credential).  oaka's, like the visible devices; not the profile's.
+{% for kv in profiler_env %}
+export {{ kv }}
+{% endfor %}
 {% endif %}
 
 ARGS=(

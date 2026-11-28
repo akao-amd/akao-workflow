@@ -473,7 +473,8 @@ reference is `oaka/README.md`.  The invariants that code changes must keep:
   nvidia-smi does; `plan::Machine::visible_devices`); profiles and
   plans may not set them in any engine's spelling (`profile::RESERVED_ARGS` is the union).
   `--tp` = profile `tp` if pinned, else the number of plan GPUs.  On a server a `trace` client
-  profiles it also sets `SGLANG_PROFILE_V2=1` (`plan::PROFILER_ENV`); a plan or profile
+  profiles it also sets `SGLANG_PROFILE_V2=1` (`plan::PROFILER_ENV`) and the local admin key
+  `/start_profile` needs (`plan::TRACE_ADMIN_KEY`, sent by the trace driver); a plan or profile
   setting another value is refused.
 - **Engines** (`profile::Engine`: sglang, vllm, atom; a profile's `engine`, inherited):
   each has its command, its spelling of oaka's three flags (`Engine::fixed_args`) and its

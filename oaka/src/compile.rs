@@ -237,7 +237,9 @@ pub fn compile(c: &Checked) -> Result<Compiled> {
             model => s.model, tp => s.tp, fixed, args, packages => PROVENANCE_PACKAGES,
             engine => s.effective.engine.as_str(), command => s.effective.engine.command(),
             pythonpath => pythonpath.join(":"), caches,
-            profiler_env => c.plan.traced(name).then(|| format!("{}={}", plan::PROFILER_ENV.0, plan::PROFILER_ENV.1)),
+            profiler_env => c.plan.traced(name).then(|| {
+                [plan::PROFILER_ENV, plan::TRACE_ADMIN_KEY].map(|(k, v)| format!("{k}={v}")).to_vec()
+            }),
             targets => s.base.arch.iter().map(|t| format!("({:?}, {:?})", t.arch(), t.rocm())).collect::<Vec<_>>().join(", "),
             targets_text => crate::profile::targets_text(&s.base.arch),
         })?;
@@ -390,9 +392,9 @@ pub fn compile(c: &Checked) -> Result<Compiled> {
     // The trace clients' capture driver and their live probe of the profiler, shared.
     if c.plan.clients.iter().any(|cl| matches!(cl, ClientSpec::Trace { .. })) {
         for f in ["trace_point.py", "trace_probe.py"] {
-            let text = env
-                .get_template(f)?
-                .render(context! { marker, self_path => format!("{SCRIPTS}/{f}") })?;
+            let text = env.get_template(f)?.render(
+                context! { marker, self_path => format!("{SCRIPTS}/{f}"), admin_key => plan::TRACE_ADMIN_KEY.1 },
+            )?;
             files.push((f.into(), text));
         }
     }
@@ -754,7 +756,9 @@ off_spec = { prompts_per_conc = 4 }
         let read = |f: &str| fs::read_to_string(work.join(SCRIPTS).join(f)).unwrap();
 
         let out = compile_plan(&format!("{base}{trace}"));
-        assert!(read("server_a.sh").contains("\nexport SGLANG_PROFILE_V2=1\n"));
+        assert!(read("server_a.sh")
+            .contains("\nexport SGLANG_PROFILE_V2=1\nexport SGLANG_ADMIN_API_KEY=oaka-trace-local\n"));
+        assert!(read("trace_point.py").contains("\nADMIN_KEY = \"oaka-trace-local\"\n"));
         assert!(
             !read("server_b.sh").contains("SGLANG_PROFILE_V2"),
             "only the traced server"
@@ -787,6 +791,7 @@ off_spec = { prompts_per_conc = 4 }
             assert!(removed.iter().any(|r| r == f), "{f} not removed: {removed:?}");
         }
         assert!(!read("server_a.sh").contains("SGLANG_PROFILE_V2"));
+        assert!(!read("server_a.sh").contains("SGLANG_ADMIN_API_KEY"));
         fs::remove_dir_all(root).unwrap();
     }
 

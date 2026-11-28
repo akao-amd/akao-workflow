@@ -34,7 +34,9 @@ fn servers_exclusive() -> RwLockWriteGuard<'static, ()> {
 /// DECODE steps give each running one a token), `POST /flush_cache`, and profiler V2's by-stage
 /// `/start_profile`: a capture starts at the first step of its stage, ends at the first step
 /// of another stage or after num_steps + 1 steps, and writes one trace per TP rank; arming
-/// while one is armed is refused, and so is any capture without SGLANG_PROFILE_V2=1.
+/// while one is armed is refused, and so is any capture without SGLANG_PROFILE_V2=1.  Auth as
+/// SGLang since sgl-project/sglang#52929: `/start_profile` answers 403 unless SGLANG_ADMIN_API_KEY
+/// is set and sent as `Authorization: Bearer`; once it is set, `/flush_cache` needs it too.
 /// Each step's span is written on the CPU and the GPU with one kernel, unless FAKE_TRACE_NO_GPU
 /// (CPU events only, as torch 2.12 / ROCm 10.1 without sgl-project/sglang#44292).
 /// FAKE_STEP_S is a step's time (bs = 1: a quarter of it); FAKE_PASS_PREFILL_MIXED makes the
@@ -75,6 +77,7 @@ json.dump({"argv": args, "gpus": os.environ.get("HIP_VISIBLE_DEVICES"), "fakepkg
 
 STEP_S = float(os.environ.get("FAKE_STEP_S", "0.01"))
 V2 = os.environ.get("SGLANG_PROFILE_V2") == "1"
+ADMIN_KEY = os.environ.get("SGLANG_ADMIN_API_KEY")
 MIXED = bool(os.environ.get("FAKE_PASS_PREFILL_MIXED"))
 GPU = not os.environ.get("FAKE_TRACE_NO_GPU")
 lock = threading.Lock()
@@ -152,6 +155,10 @@ class H(http.server.BaseHTTPRequestHandler):
             r["done"].wait()
             event("done", (prompt.split() or ["-"])[0])
             self.reply(200, json.dumps({"choices": [{"text": "x " * r["got"]}], "usage": {"completion_tokens": r["got"]}}))
+        elif self.path in ("/flush_cache", "/start_profile") and (
+                (ADMIN_KEY or self.path == "/start_profile")
+                and self.headers.get("Authorization") != f"Bearer {ADMIN_KEY}"):
+            self.reply(403, json.dumps({"error": "admin key required"}))
         elif self.path == "/flush_cache":
             event("flush")
             self.reply(200, "Cache flushed.\n")
@@ -2061,7 +2068,7 @@ fn trace_client_captures_the_steady_state() {
     assert_eq!(code, 0, "{out}");
     assert!(sb
         .read("scripts/server_a.sh")
-        .contains("\nexport SGLANG_PROFILE_V2=1\n"));
+        .contains("\nexport SGLANG_PROFILE_V2=1\nexport SGLANG_ADMIN_API_KEY=oaka-trace-local\n"));
     // Each pass's line is the driver's last, whatever the interpreter prints after it.
     assert!(
         out.contains("[trace_point pass 1] ") && !out.contains("nanobind"),
@@ -2223,6 +2230,24 @@ fn trace_client_reports_incomplete_traces_and_a_failed_probe() {
         text.contains("FATAL: the profiler does not behave as the capture practice assumes"),
         "{text}"
     );
+    assert!(!point.exists(), "no warm run after a failed probe");
+    sb.assert_no_leftovers();
+
+    // A server without the admin key (SGLang since #52929 refuses /start_profile): 403, no run.
+    // The script edited above lacks profiler V2; give it back in the admin key's place.
+    let text = sb.read("scripts/server_a.sh").replace(
+        "export SGLANG_ADMIN_API_KEY=oaka-trace-local",
+        "export SGLANG_PROFILE_V2=1",
+    );
+    fs::write(&script, text).unwrap();
+    let out = sb.sandboxed("bash").arg("scripts/run_all.sh").output().unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert!(text.contains("/start_profile answered 403"), "{text}");
     assert!(!point.exists(), "no warm run after a failed probe");
     sb.assert_no_leftovers();
 

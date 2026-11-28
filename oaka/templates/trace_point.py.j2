@@ -36,6 +36,11 @@ import urllib.request
 from datetime import datetime
 from pathlib import Path
 
+{% endraw %}
+# The traced server's admin key (oaka sets SGLANG_ADMIN_API_KEY on it): /start_profile needs it
+# since sgl-project/sglang#52929, /flush_cache too once a key is set.  Older SGLang ignores it.
+ADMIN_KEY = "{{ admin_key }}"
+{% raw %}
 START_AT, STOP_AT = 0.5, 0.85
 DECODE_STEPS, PREFILL_STEPS = 10, 10  # defaults of --decode-steps, --prefill-steps (the plan's; 0: decode only)
 # SGLang's defaults, sent explicitly so that another revision's defaults cannot change the traces.
@@ -49,7 +54,8 @@ WRITE_GRACE_S = 120
 
 def post(url: str, body: dict | None = None, timeout: float = 600.0) -> tuple[int, str]:
     data = json.dumps(body).encode() if body is not None else b""
-    req = urllib.request.Request(url, data=data, method="POST", headers={"Content-Type": "application/json"})
+    headers = {"Content-Type": "application/json", "Authorization": f"Bearer {ADMIN_KEY}"}
+    req = urllib.request.Request(url, data=data, method="POST", headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return r.status, r.read().decode(errors="replace")
