@@ -301,7 +301,9 @@ lessons. Later news goes into a dated "Update" section, not over the text.
   post-commit hook delivers akao and oaka; workers get it at their next `akao init`.
 - A worker's fix arrives as a patch in its task dir: bring it over, read it, apply it,
   test, and say which commit it became:
-  `akao cp <nick>:<ww>/<name>/<NNNN>_<desc>/0001-x.patch /tmp/ && git -C "$AKAO_REPO_ROOT" am /tmp/0001-x.patch`
+  `akao cp <nick>:<ww>/<name>/<NNNN>_<desc>/0001-x.patch /tmp/ && git -C "$AKAO_REPO_ROOT" am /tmp/0001-x.patch`.
+  `git am` does not run the post-commit hook: run `bash "$AKAO_REPO_ROOT/.githooks/post-commit"` after it,
+  or akao and `oaka/bin` stay at the previous commit (ww49, b90851b).
 - A profile a worker saved (`oaka profile save`) arrives the same way, as a patch: oaka's
   library is the repo's `oaka/`.  Workers initialized before 2026-10-10 still save into
   their box's old `/<year>/oaka/profiles`: bring such a file over with `akao cp` into
