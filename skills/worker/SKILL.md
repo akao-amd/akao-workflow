@@ -4,7 +4,7 @@ description: The worker role's manual — an agent in a worker container (akao_<
 license: "Copyright © Advanced Micro Devices, Inc., or its affiliates. All rights reserved."
 metadata:
   author: akao
-  version: "2.10.3"
+  version: "2.11.0"
   category: development
   tags: ["worker", "sglang", "oaka", "bisect", "benchmark", "profiling", "git"]
 compatibility:
@@ -316,6 +316,37 @@ worktree the token lands in the shared config, not the local `.git` pointer file
 Install the Rust toolchain before pushing a **new** branch even for a Python-only change:
 the pre-push hook checks a commit *range* that, on a new branch, can include other people's
 `.rs` commits, firing clippy/rustfmt.
+
+## Usability, then correctness, then performance
+
+The order of every result and every report (user, 12-01): without usability there is no correctness, and without
+correctness there is no performance.
+
+- **Usability**: every server, test and run started, served and ended as designed. A hang, crash, watchdog kill, GPU
+  fault, OOM, a client that never finished, or a run you had to kill by hand is a **stability event**. Put it in the
+  **first line** of the message and of the RESULT/REPORT, marked `STABILITY:`, with the server's trees (SHAs), mode
+  (graph or eager, mixed chunk on/off), shape, time and last log line. Say whether the **production configuration** (the
+  filed profile, graph mode) was involved, and what run would rule it in or out. Never report one only as a side remark
+  under a result, or explain it away as "only the diagnostic setup": a hang in a diagnostic mode is still a lead on the
+  product (ww49 12-01: three eager-server hangs on d21-03 surfaced to the user only when they asked).
+- **Correctness**: the gates the request names passed (GSM8K, exactness, trace and dispatch checks) and the controls are
+  there. A claim that B *differs* from A needs an A/A repeat to show the noise floor; without it, say so in the verdict.
+- **Performance** only after both, and only within what the controls support.
+
+## Never wait blind
+
+A long job (server start, benchmark, sweep, test suite) gets a **liveness** check, not only a completion check (ww49
+12-01: an eager server hung at 06:03 under a background waiter, and nobody looked for 53 minutes; a finished result was
+reported 30 minutes late the same night).
+
+- Wait inside your turn with a bounded loop that exits on success, on failure **and on a stall**: the server log or the
+  output file has not grown for 10 minutes (even a 1M prefill logs every few seconds), the process is gone, or the GPUs
+  went idle. Or start the job in the background so that its completion re-invokes you. Never end your turn while work
+  runs with nothing that will wake you.
+- A stall is a stability event: capture the last log lines and the process states, stop it as the request says, report
+  `STABILITY:` at once.
+- Write the result the moment a job ends; then start the next queued item.
+- Never attach py-spy or a debugger to a server mid-run (REQ_15 hung after one); diagnose from its logs, or after it stopped.
 
 ## Artifacts
 

@@ -4,7 +4,7 @@ description: The controller role's manual — the agent on the console (where `a
 license: "Copyright © Advanced Micro Devices, Inc., or its affiliates. All rights reserved."
 metadata:
   author: akao
-  version: "2.8.0"
+  version: "2.9.0"
   category: development
   tags: ["controller", "akao", "worker", "tmux"]
 compatibility:
@@ -276,6 +276,21 @@ to. A progress note that changes no acceptance criterion needs no round.
 - **Secrets on disk**: a file holding a token (a copied env snapshotter wrote five into
   `server_envs/` on three boxes, ww43) is masked in place (`<masked>`) where you may write;
   say where you may not, and tell the user which keys to rotate.
+
+### Stability first, and watch liveness
+
+- **A stability event is a headline.** Any hang, crash, watchdog kill or GPU fault in a worker's run, in any mode, goes
+  to the user in the first lines of your next update and of the day's summary (a `Stability` section ahead of the
+  results), with the trees, mode, shape, whether the production configuration was involved, and what run would rule the
+  product in or out. Never fold one into "incidents" or call it a probe problem without that analysis (ww49 12-01: three
+  eager-server hangs on d21-03 were reported as probe issues; the user had to ask whether the stack itself was stable).
+  Keep a census per box in the summary: servers launched by mode, and how many hung.
+- **Watch liveness, not only files.** Your watcher checks each running job's last log-line age and whether the worker
+  agent is working or has a wake-up; a stall over 10 minutes means you ask the worker now, not wait for its report
+  (ww49 12-01: a hang sat 53 minutes, a finished result 30 minutes). Also read the windows for results announced only in
+  text (a review packet announced only in a developer's window was missed for ~20 minutes).
+- **Order of judgment**: usability, then correctness, then performance (worker skill, same section). Do not pass a
+  performance number up when the run's usability or correctness is open.
 
 ## When the user is away
 
