@@ -108,6 +108,9 @@ ctrd_conf=/etc/containerd/config.toml
 cur_ctrd=$(sed -n 's/^root *= *"\(.*\)"/\1/p' "$ctrd_conf" 2>/dev/null | head -1)
 cur_ctrd=${cur_ctrd:-/var/lib/containerd}
 say "# docker root: $cur_docker   containerd root: $cur_ctrd"
+# A stopped daemon answers neither question: its root is unknown and `docker ps -a` lists nothing, so existing
+# containers would be hidden unasked (d21-03, 11-30: docker inactive, one container under /var/lib/docker).
+[ "$cur_docker" != "?" ] || die "docker daemon not reachable (docker info failed): its root and containers are unknown; start docker (systemctl start docker, the box owner's call) and rerun"
 
 if [ "$cur_docker" != "$want_docker" ] || [ "$cur_ctrd" != "$want_ctrd" ]; then
   n=$(docker ps -aq 2>/dev/null | wc -l)
