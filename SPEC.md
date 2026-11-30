@@ -222,6 +222,9 @@ Where the how lives: worker reference (commands, plan and profile fields)
   internals and to the profiler's rules, both of which drift; and a worker held to "the
   profile as written" could not set the env.  The probe and `doctor`'s `trace` check turn
   that drift into a stop instead of wrong traces.
+  The warm run may be skipped only as an `off_spec` (`skip_warm = true`, 2026-11-30, pr53784
+  0001): a 1M-token point's warm run took ~2 h of a hang hunt that needs only the captures; the
+  results are named OFFSPEC because the point then has no number.
 
 - **Suites name a benchmark matrix; drafts expand it into ordinary plans** (ww44, 10-26).  The
   user's "MI45x DPX standard full sweep" (TP1, TP1x2, TP2 on one physical GPU x 1k/1k, 8k/1k,

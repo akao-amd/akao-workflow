@@ -353,6 +353,7 @@ pub fn compile(c: &Checked) -> Result<Compiled> {
                 let ppc = match off_spec {
                     Some(OffSpec {
                         prompts_per_conc: Some(n),
+                        ..
                     }) => *n,
                     _ => PROMPTS_PER_CONC,
                 };
@@ -374,15 +375,18 @@ pub fn compile(c: &Checked) -> Result<Compiled> {
                 range_ratio,
                 decode_steps,
                 prefill_steps,
+                off_spec,
                 ..
             } => {
                 let points: Vec<String> = isl_osl
                     .iter()
                     .flat_map(|[i, o]| conc.iter().map(move |c| format!("{i} {o} {c}")))
                     .collect();
+                let skip_warm = off_spec.as_ref().and_then(|o| o.skip_warm).unwrap_or(false);
                 env.get_template("trace.sh")?.render(context! {
                     points, range_ratio, prompts_per_conc => PROMPTS_PER_CONC, tokenizer => s.model,
-                    infx => infx_root(), tp => s.tp, decode_steps, prefill_steps, ..common
+                    infx => infx_root(), tp => s.tp, decode_steps, prefill_steps, skip_warm,
+                    suffix => if skip_warm { "_OFFSPEC" } else { "" }, ..common
                 })?
             }
         };
@@ -780,6 +784,22 @@ off_spec = { prompts_per_conc = 4 }
             assert_script_parses(f);
         }
         assert!(generated(&work.join("scripts/trace_point.py")));
+        assert!(client.contains("--result \"$P/warm.json\""), "{client}");
+        assert!(!client.contains("_OFFSPEC"), "{client}");
+
+        // off_spec.skip_warm: no warm run, the point's results named OFFSPEC.
+        let out = compile_plan(&format!("{base}{trace}off_spec = {{ skip_warm = true }}\n"));
+        let client = read("client_02_trace_a.sh");
+        assert!(!client.contains("infx.bench fixed-seq point"), "{client}");
+        assert!(!client.contains("warm.json\" >"), "{client}");
+        assert!(
+            client.contains("NAME=\"a_isl${ISL}_osl${OSL}_c${CONC}_OFFSPEC\""),
+            "{client}"
+        );
+        assert!(client.contains("no warm run (OFFSPEC: off_spec.skip_warm)"), "{client}");
+        for f in &out.written {
+            assert_script_parses(f);
+        }
 
         // Without a trace client, its scripts and the profiler env go.
         let removed: Vec<String> = compile_plan(base)

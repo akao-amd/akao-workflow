@@ -155,6 +155,8 @@ pub enum ClientSpec {
         /// no prefill capture is armed, by the probe either.
         #[serde(default = "default_prefill_steps")]
         prefill_steps: u32,
+        /// `{ skip_warm = true }`: no warm run (hang hunts, long contexts); results OFFSPEC.
+        off_spec: Option<OffSpec>,
     },
 }
 
@@ -173,8 +175,11 @@ fn default_prefill_steps() -> u32 {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OffSpec {
-    /// InferenceX uses 10 prompts per unit of concurrency.
+    /// InferenceX uses 10 prompts per unit of concurrency (fixed-seq only).
     pub prompts_per_conc: Option<u32>,
+    /// Trace only: skip the per-point warm run and go straight to the profiled passes.  For hang
+    /// hunts and long contexts where the warm run costs hours; the point then has no number.
+    pub skip_warm: Option<bool>,
 }
 
 fn default_min_score() -> f64 {
@@ -507,11 +512,13 @@ pub fn check_plan(dir: &Path, plan: Plan, lib: &Library, machine: &Machine) -> R
                 if *repeats == 0 {
                     bail!("{at}: repeats must be at least 1");
                 }
-                if let Some(OffSpec {
-                    prompts_per_conc: Some(0),
-                }) = off_spec
-                {
-                    bail!("{at}: off_spec.prompts_per_conc must be positive");
+                if let Some(o) = off_spec {
+                    if o.prompts_per_conc == Some(0) {
+                        bail!("{at}: off_spec.prompts_per_conc must be positive");
+                    }
+                    if o.skip_warm.is_some() {
+                        bail!("{at}: off_spec.skip_warm is a trace client's (fixed-seq has no warm run of oaka's)");
+                    }
                 }
                 if min_output_tok_s.is_some_and(|m| !m.is_finite() || m <= 0.0) {
                     bail!("{at}: min_output_tok_s must be positive");
@@ -523,8 +530,17 @@ pub fn check_plan(dir: &Path, plan: Plan, lib: &Library, machine: &Machine) -> R
                 range_ratio,
                 decode_steps,
                 prefill_steps,
+                off_spec,
                 ..
             } => {
+                if let Some(o) = off_spec {
+                    if o.prompts_per_conc.is_some() {
+                        bail!("{at}: off_spec.prompts_per_conc is a fixed-seq client's; a trace takes skip_warm only");
+                    }
+                    if o.skip_warm != Some(true) {
+                        bail!("{at}: a trace's off_spec must say skip_warm = true (or be left out)");
+                    }
+                }
                 if isl_osl.is_empty() || isl_osl.iter().flatten().any(|n| *n == 0) {
                     bail!("{at}: isl_osl must list positive [isl, osl] pairs");
                 }
@@ -1111,6 +1127,28 @@ server = "a"
             c.warnings
         );
         bad(&trace("repeats = 2"), Machine::default(), "unknown field");
+        // off_spec: a trace takes skip_warm = true only; fixed-seq never takes it.
+        checked(&lib, &trace("off_spec = { skip_warm = true }"), Machine::default()).unwrap();
+        bad(
+            &trace("off_spec = { skip_warm = false }"),
+            Machine::default(),
+            "must say skip_warm = true",
+        );
+        bad(
+            &trace("off_spec = { prompts_per_conc = 4, skip_warm = true }"),
+            Machine::default(),
+            "a fixed-seq client's",
+        );
+        bad(
+            &trace("off_spec = { warm = false }"),
+            Machine::default(),
+            "unknown field",
+        );
+        bad(
+            &OK.replace("conc = [4, 8]", "conc = [4, 8]\noff_spec = { skip_warm = true }"),
+            Machine::default(),
+            "a trace client's",
+        );
         bad(
             &trace("decode_steps = 1"),
             Machine::default(),

@@ -108,6 +108,7 @@ conc = [16]
 range_ratio = 0.8
 # decode_steps = 20        # DECODE steps of the clean decode capture (default 10, 2..1000)
 # prefill_steps = 0        # EXTEND steps the prefill captures total (default 10); 0 = decode traces only
+# off_spec = { skip_warm = true }   # no warm run: hang hunts, long contexts; results OFFSPEC, no number
 
 [stack.sglang]             # optional: install a package of stacks.toml first (see Stack)
 tree = "/2026/ww44/me/repos/sglang/kv_sweep"
@@ -161,6 +162,10 @@ of its points' steady state; the capture practice is fixed policy, like fixed-se
   prefill until the captures hold 10 `EXTEND` steps (`prefill_steps`; with 0 no prefill capture is armed, by the
   probe either: its prefill check A is skipped).  A capture still armed at the end is
   fired on a throwaway request and not used.
+- `off_spec = { skip_warm = true }` (trace only; the only `off_spec` a trace takes) skips the
+  warm run: the probe, flushes and capture policy stay, the point dir is `<point>_OFFSPEC` and has
+  no `warm.json`, so there is no number to quote.  For hang hunts and long contexts (a 1M-token
+  point's warm run takes hours).
 - Results: `<client>/<point>/warm.json` (the number to quote: profiled passes stall the
   scheduler), `traces/`, `pass<N>/` (the profiled client's result and log), `state.json`
   (each capture: files, steps, bs, toks, used or not), `record.json` (every event, with the

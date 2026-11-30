@@ -5,13 +5,14 @@
 # The capture policy is fixed (worker skill, "Profiling"; scripts/trace_point.py):
 #   once: scripts/trace_probe.py checks this server's profiler V2 rules (SGLANG_PROFILE_V2=1, which
 #         oaka sets on server_{{ server }}.sh) with throwaway requests;
-#   per point: a warm run, as fixed-seq runs it (its tok/s is the point's number), then up to
+#   per point: {% if skip_warm %}NO warm run (OFF-SPEC: off_spec.skip_warm; hang hunt, no number to quote), straight
+#         to{% else %}a warm run, as fixed-seq runs it (its tok/s is the point's number), then{% endif %} up to
 #         $MAX_PASSES profiled passes, each after POST /flush_cache, armed from 50% to 85% of the
 #         measured requests done, until one clean 10-step decode capture at bs = conc and 10
 #         prefill steps are on disk.
 # The profiled passes are not measurements: each capture stalls the scheduler mid-burst.
 # Points: ISL/OSL and concurrency below, range ratio {{ range_ratio }}, {{ prompts_per_conc }} prompts per unit of concurrency.
-# Results: <results>/{{ out }}/<point>/ (warm.json, traces/, pass<N>/, state.json, record.json),
+# Results: <results>/{{ out }}/<point>{{ suffix }}/ ({% if not skip_warm %}warm.json, {% endif %}traces/, pass<N>/, state.json, record.json),
 # captures.csv for every point.  Exits 3 when a point's traces are still incomplete after
 # the last pass (the other points still run), 1 on failure.
 #
@@ -59,7 +60,7 @@ POINTS=(
 INCOMPLETE=()
 for point in "${POINTS[@]}"; do
     read -r ISL OSL CONC <<<"$point"
-    NAME="{{ server }}_isl${ISL}_osl${OSL}_c${CONC}"
+    NAME="{{ server }}_isl${ISL}_osl${OSL}_c${CONC}{{ suffix }}"
     P="$OUT/$NAME"
     mkdir -p "$P"
     FLAGS=(
@@ -72,12 +73,16 @@ for point in "${POINTS[@]}"; do
         --conc "$CONC"
         --num-prompts $(( {{ prompts_per_conc }} * CONC ))
     )
+{% if skip_warm %}
+    say "$(date +%H:%M:%S) $NAME: no warm run (OFFSPEC: off_spec.skip_warm)"
+{% else %}
     say "$(date +%H:%M:%S) $NAME: warm run"
     if ! python3 -m infx.bench fixed-seq point "${FLAGS[@]}" --result "$P/warm.json" >"$P/warm.log" 2>&1; then
         say "FAILED: the warm run; last lines of $P/warm.log:"
         tail -20 "$P/warm.log"
         exit 1
     fi
+{% endif %}
     for PASS in $(seq 1 $MAX_PASSES); do
         say "$(date +%H:%M:%S) $NAME: flush, profiled pass $PASS"
         mkdir -p "$P/pass$PASS"
@@ -106,8 +111,10 @@ out, points = sys.argv[1], sys.argv[2:]
 rows = [["point", "pass", "stage", "file", "steps", "bs", "toks", "use"]]
 for d in sorted(e for e in os.listdir(out) if os.path.isfile(os.path.join(out, e, "state.json"))):
     s = json.load(open(os.path.join(out, d, "state.json")))
-    w = json.load(open(os.path.join(out, d, "warm.json")))
-    print(f"{d}: warm run {w.get('output_throughput', 0):.1f} out tok/s; {s['passes']} profiled pass(es), "
+    wp = os.path.join(out, d, "warm.json")
+    warm = (f"warm run {json.load(open(wp)).get('output_throughput', 0):.1f} out tok/s"
+            if os.path.isfile(wp) else "no warm run (OFFSPEC)")
+    print(f"{d}: {warm}; {s['passes']} profiled pass(es), "
           f"decode {'clean' if s['decode_clean'] else 'MISSING'}, {s['prefill_steps']} prefill steps")
     for c in s["captures"]:
         rows.append([d, c["pass"], c.get("stage", ""), " ".join(c.get("files", [])) or "-", c.get("steps", ""),

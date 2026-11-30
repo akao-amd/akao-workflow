@@ -2156,6 +2156,43 @@ fn trace_client_captures_the_plans_decode_steps() {
     sb.assert_no_leftovers();
 }
 
+/// `off_spec = { skip_warm = true }`: no warm run, straight to the profiled passes; the point's
+/// results are named OFFSPEC, it has no warm.json, and the summary still runs.
+#[test]
+fn trace_client_skips_the_warm_run_off_spec() {
+    let _servers = servers_shared();
+    let sb = Sandbox::new("trace_skipwarm");
+    let (a, _) = server_of("a", "m/base", 0, "");
+    let plan = format!(
+        "{a}{}off_spec = {{ skip_warm = true }}\n",
+        trace_client("[[64, 40]]", "[4]")
+    );
+    let (code, out) = sb.run(&plan, &[("FAKE_STEP_S", "0.01")]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("no warm run (OFFSPEC: off_spec.skip_warm)"), "{out}");
+    assert!(
+        out.contains("a_isl64_osl40_c4_OFFSPEC: no warm run (OFFSPEC);"),
+        "{out}"
+    );
+    let point = sb.work().join("results/01_trace_a/a_isl64_osl40_c4_OFFSPEC");
+    assert!(!point.join("warm.json").exists());
+    assert!(!point.join("warm.log").exists());
+    let state: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(point.join("state.json")).unwrap()).unwrap();
+    assert!(
+        state["captures"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["use"] == "clean"),
+        "{state}"
+    );
+    assert!(state["prefill_steps"].as_u64().unwrap() >= 10, "{state}");
+    let csv = sb.read("results/01_trace_a/captures.csv");
+    assert!(csv.contains("a_isl64_osl40_c4_OFFSPEC,1,"), "{csv}");
+    sb.assert_no_leftovers();
+}
+
 /// `prefill_steps = 0`: decode traces only; neither the probe nor the passes arm a prefill capture.
 #[test]
 fn trace_client_takes_decode_traces_only() {
