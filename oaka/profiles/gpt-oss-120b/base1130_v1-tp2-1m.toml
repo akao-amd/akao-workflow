@@ -1,0 +1,27 @@
+# Stack base1130_v1 (11-30): base1128-sorted (controller ww48 record 240) rebased onto the stock trees of
+# rocm/sgl-dev:v0.5.23-rocm101-mi45x-20261129 (controller ww49/main record 002): SGLang = the image's SGLang + units
+# S1-S4; AITER = the image's AITER + base1128-sorted's units, with #7743/#8883/#8884/#8885 as filed (#8883's one-row
+# stages-3 decode_2h table, the Copilot-round fixes); Triton = base1128's d436c49e2f. Branch base1130_v1 of
+# akao-amd/{aiter,sglang} (Triton: branch base1128 of akao-amd/triton); commits in the MI450/1130_morning_alan recipe.
+# Install after `git -C /sgl-workspace/<tree> fetch https://github.com/akao-amd/<repo> base1130_v1`; build AITER
+# with AITER_USE_SYSTEM_TRITON=1.
+# The sorted trees read none of base1128's experiment switches (their behaviour is now the default), so they are
+# dropped; the two registered opt-ins are set:
+#   SGLANG_ENABLE_SHARDED_GREEDY_DECODE  exact greedy decode on TP vocabulary shards (S3; no shards at TP1)
+#   SGLANG_ENABLE_AITER_FP8_PREFILL_Q    static fp8 prefill/extend Q over an fp8 KV cache (S4)
+
+description = "gpt-oss-120b base1130_v1-tp2-1m (TP2): base1128-tp2-1m's server on the base1130_v1 trees, no experiment switches"
+arch = ["gfx1250"]
+extends = "gpt-oss-120b/base1128-tp2-1m"
+
+[env]
+SGLANG_6003_PREFILL_Q = false
+SGLANG_6003_DECODE_Q = false
+SGLANG_2X_DECODE_KV_HEAD_FIRST = false
+SGLANG_2X_SHARDED_GREEDY = false
+SGLANG_2X_BF16_GATHER_SOFTCAP = false
+AITER_UA_DECODE_HOIST = false
+SGLANG_2X_DECODE_Q_FP8_ROPE = false
+AITER_UA_DECODE_TWO_HEADS = false
+SGLANG_ENABLE_SHARDED_GREEDY_DECODE = "1"
+SGLANG_ENABLE_AITER_FP8_PREFILL_Q = "1"
