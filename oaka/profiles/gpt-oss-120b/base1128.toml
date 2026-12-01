@@ -19,3 +19,173 @@ extends = "gpt-oss-120b/base1127"
 [env]
 SGLANG_2X_DECODE_Q_FP8_ROPE = "1"
 AITER_UA_DECODE_TWO_HEADS = "1"
+
+[variant.32k]
+description = "gpt-oss-120b base1128-32k (TP1 (two-heads/fp8-rope not measured at TP1 before the suite)): base1127-32k + fp8 decode Q from RoPE + two-KV-heads decode attention"
+
+# gpt-oss-120b/base1128-32k as prefill-decode disaggregation on one physical MI45x GPU in DPX mode: one TP1
+# prefill server on the first partition, one TP1 decode server on the second, sglang_router in front (the
+# pd1p1d layout of the mi45x-dpx-extra suite), user 2026-11-28 ("let one partition be P node and one partition be
+# D node ... based on the current best recipe").  KV moves by Mooncake over TCP, as best_known_1026-pd1p1d and
+# base1021-tp2-pdd (no RDMA between a GPU's partitions in these images).  sglang-router is not in the 1125 image:
+# built from the SGLang tree's sgl-router with cargo (controller brief, 11-28).  The decode partition holds every
+# sequence's KV (~3.4M fp8 tokens), so meta1124's TP2 batches do not fit: run at the TP1 per-partition batch.
+# Everything else is base1128-32k's (trees, env, per-shape server settings).
+[variant.32k-pd1p1d]
+description = "gpt-oss-120b base1128-32k, PD: 1 TP1 prefill + 1 TP1 decode on one MI45x (Mooncake over TCP), sglang_router in front"
+from = ["32k"]
+tp = 1
+[variant.32k-pd1p1d.env]
+MOONCAKE_PROTOCOL = "tcp"
+MC_FORCE_TCP = "1"
+[variant.32k-pd1p1d.args]
+disaggregation-transfer-backend = "mooncake"
+[variant.32k-pd1p1d.pd.prefill]
+count = 1
+[variant.32k-pd1p1d.pd.decode]
+count = 1
+
+[variant.128k]
+description = "gpt-oss-120b base1128-128k (TP1 (two-heads/fp8-rope not measured at TP1 before the suite)): base1127-128k + fp8 decode Q from RoPE + two-KV-heads decode attention"
+
+# gpt-oss-120b/base1128-128k as prefill-decode disaggregation on one physical MI45x GPU in DPX mode: one TP1
+# prefill server on the first partition, one TP1 decode server on the second, sglang_router in front (the
+# pd1p1d layout of the mi45x-dpx-extra suite), user 2026-11-28 ("let one partition be P node and one partition be
+# D node ... based on the current best recipe").  KV moves by Mooncake over TCP, as best_known_1026-pd1p1d and
+# base1021-tp2-pdd (no RDMA between a GPU's partitions in these images).  sglang-router is not in the 1125 image:
+# built from the SGLang tree's sgl-router with cargo (controller brief, 11-28).  The decode partition holds every
+# sequence's KV (~3.4M fp8 tokens), so meta1124's TP2 batches do not fit: run at the TP1 per-partition batch.
+# Everything else is base1128-128k's (trees, env, per-shape server settings).
+[variant.128k-pd1p1d]
+description = "gpt-oss-120b base1128-128k, PD: 1 TP1 prefill + 1 TP1 decode on one MI45x (Mooncake over TCP), sglang_router in front"
+from = ["128k"]
+tp = 1
+[variant.128k-pd1p1d.env]
+MOONCAKE_PROTOCOL = "tcp"
+MC_FORCE_TCP = "1"
+[variant.128k-pd1p1d.args]
+disaggregation-transfer-backend = "mooncake"
+[variant.128k-pd1p1d.pd.prefill]
+count = 1
+[variant.128k-pd1p1d.pd.decode]
+count = 1
+
+[variant.1m]
+description = "gpt-oss-120b base1128-1m (TP1 (two-heads/fp8-rope not measured at TP1 before the suite)): base1127-1m + fp8 decode Q from RoPE + two-KV-heads decode attention"
+
+# gpt-oss-120b/base1128-1m as prefill-decode disaggregation on one physical MI45x GPU in DPX mode: one TP1
+# prefill server on the first partition, one TP1 decode server on the second, sglang_router in front (the
+# pd1p1d layout of the mi45x-dpx-extra suite), user 2026-11-28 ("let one partition be P node and one partition be
+# D node ... based on the current best recipe").  KV moves by Mooncake over TCP, as best_known_1026-pd1p1d and
+# base1021-tp2-pdd (no RDMA between a GPU's partitions in these images).  sglang-router is not in the 1125 image:
+# built from the SGLang tree's sgl-router with cargo (controller brief, 11-28).  The decode partition holds every
+# sequence's KV (~3.4M fp8 tokens), so meta1124's TP2 batches do not fit: run at the TP1 per-partition batch.
+# Everything else is base1128-1m's (trees, env, per-shape server settings).
+[variant.1m-pd1p1d]
+description = "gpt-oss-120b base1128-1m, PD: 1 TP1 prefill + 1 TP1 decode on one MI45x (Mooncake over TCP), sglang_router in front"
+from = ["1m"]
+tp = 1
+[variant.1m-pd1p1d.env]
+MOONCAKE_PROTOCOL = "tcp"
+MC_FORCE_TCP = "1"
+[variant.1m-pd1p1d.args]
+disaggregation-transfer-backend = "mooncake"
+[variant.1m-pd1p1d.pd.prefill]
+count = 1
+[variant.1m-pd1p1d.pd.decode]
+count = 1
+
+[variant.tp2]
+description = "gpt-oss-120b base1128-tp2 (TP2): base1127-tp2 + fp8 decode Q from RoPE + two-KV-heads decode attention"
+
+[variant.tp2-32k]
+description = "gpt-oss-120b base1128-tp2-32k (TP2): base1127-tp2-32k + fp8 decode Q from RoPE + two-KV-heads decode attention"
+
+# gpt-oss-120b/base1128-tp2-32k as prefill-decode disaggregation over two physical MI45x GPUs in DPX mode: one TP2
+# prefill server and one TP2 decode server, sglang_router in front.  User 2026-11-28: "a 2-P-2-D setup, for
+# example GPU=0,2 be a P node and GPU=1,3 be a D node.  This can be a fair comparison to a 1-P-1-D GB300 setup";
+# both placements are measured (user: "Both, grouped first"), set by the plan's gpus order (oaka gives the prefill
+# server the first tp GPUs, the decode server the next):
+#   grouped      gpus = [0, 1, 2, 3]  P = one GPU's two partitions, D = the other's (TP2 inside a GPU, as measured)
+#   interleaved  gpus = [0, 2, 1, 3]  P and D each span both GPUs (TP2 all-reduce crosses the GPU link)
+# The decode node is TP2, so it holds meta1124's TP2 batch (c 168/44/8), as the base1128 TP2 snapshot does.  KV moves
+# by Mooncake over TCP (as the pd1p1d profiles).  Everything else is base1128-tp2-32k's.
+[variant.tp2-32k-pd2p2d]
+description = "gpt-oss-120b base1128-tp2-32k, PD: 1 TP2 prefill + 1 TP2 decode over two MI45x (Mooncake over TCP), sglang_router in front"
+from = ["tp2-32k"]
+[variant.tp2-32k-pd2p2d.env]
+MOONCAKE_PROTOCOL = "tcp"
+MC_FORCE_TCP = "1"
+[variant.tp2-32k-pd2p2d.args]
+disaggregation-transfer-backend = "mooncake"
+[variant.tp2-32k-pd2p2d.pd.prefill]
+count = 1
+[variant.tp2-32k-pd2p2d.pd.decode]
+count = 1
+
+[variant.tp2-128k]
+description = "gpt-oss-120b base1128-tp2-128k (TP2): base1127-tp2-128k + fp8 decode Q from RoPE + two-KV-heads decode attention"
+
+# gpt-oss-120b/base1128-tp2-128k as prefill-decode disaggregation over two physical MI45x GPUs in DPX mode: one TP2
+# prefill server and one TP2 decode server, sglang_router in front.  User 2026-11-28: "a 2-P-2-D setup, for
+# example GPU=0,2 be a P node and GPU=1,3 be a D node.  This can be a fair comparison to a 1-P-1-D GB300 setup";
+# both placements are measured (user: "Both, grouped first"), set by the plan's gpus order (oaka gives the prefill
+# server the first tp GPUs, the decode server the next):
+#   grouped      gpus = [0, 1, 2, 3]  P = one GPU's two partitions, D = the other's (TP2 inside a GPU, as measured)
+#   interleaved  gpus = [0, 2, 1, 3]  P and D each span both GPUs (TP2 all-reduce crosses the GPU link)
+# The decode node is TP2, so it holds meta1124's TP2 batch (c 168/44/8), as the base1128 TP2 snapshot does.  KV moves
+# by Mooncake over TCP (as the pd1p1d profiles).  Everything else is base1128-tp2-128k's.
+[variant.tp2-128k-pd2p2d]
+description = "gpt-oss-120b base1128-tp2-128k, PD: 1 TP2 prefill + 1 TP2 decode over two MI45x (Mooncake over TCP), sglang_router in front"
+from = ["tp2-128k"]
+[variant.tp2-128k-pd2p2d.env]
+MOONCAKE_PROTOCOL = "tcp"
+MC_FORCE_TCP = "1"
+[variant.tp2-128k-pd2p2d.args]
+disaggregation-transfer-backend = "mooncake"
+[variant.tp2-128k-pd2p2d.pd.prefill]
+count = 1
+[variant.tp2-128k-pd2p2d.pd.decode]
+count = 1
+
+[variant.tp2-1m]
+description = "gpt-oss-120b base1128-tp2-1m (TP2): base1127-tp2-1m + fp8 decode Q from RoPE + two-KV-heads decode attention"
+
+# gpt-oss-120b/base1128-tp2-1m as prefill-decode disaggregation over two physical MI45x GPUs in DPX mode: one TP2
+# prefill server and one TP2 decode server, sglang_router in front.  User 2026-11-28: "a 2-P-2-D setup, for
+# example GPU=0,2 be a P node and GPU=1,3 be a D node.  This can be a fair comparison to a 1-P-1-D GB300 setup";
+# both placements are measured (user: "Both, grouped first"), set by the plan's gpus order (oaka gives the prefill
+# server the first tp GPUs, the decode server the next):
+#   grouped      gpus = [0, 1, 2, 3]  P = one GPU's two partitions, D = the other's (TP2 inside a GPU, as measured)
+#   interleaved  gpus = [0, 2, 1, 3]  P and D each span both GPUs (TP2 all-reduce crosses the GPU link)
+# The decode node is TP2, so it holds meta1124's TP2 batch (c 168/44/8), as the base1128 TP2 snapshot does.  KV moves
+# by Mooncake over TCP (as the pd1p1d profiles).  Everything else is base1128-tp2-1m's.
+[variant.tp2-1m-pd2p2d]
+description = "gpt-oss-120b base1128-tp2-1m, PD: 1 TP2 prefill + 1 TP2 decode over two MI45x (Mooncake over TCP), sglang_router in front"
+from = ["tp2-1m"]
+[variant.tp2-1m-pd2p2d.env]
+MOONCAKE_PROTOCOL = "tcp"
+MC_FORCE_TCP = "1"
+[variant.tp2-1m-pd2p2d.args]
+disaggregation-transfer-backend = "mooncake"
+[variant.tp2-1m-pd2p2d.pd.prefill]
+count = 1
+[variant.tp2-1m-pd2p2d.pd.decode]
+count = 1
+
+# gpt-oss-120b/base1128-tp2-1m-pd2p2d with every PD wait raised to 3600 s, for a one-shot 8 x 1M burst through PD
+# (meta1124 1M c8): the prefill node prefills one 1M request at a time (~130 s each on MI45x TP2), so the last request
+# waits ~17 min for its KV and its first token.  Defaults that cut it (e21-4, 11-28, task gptoss_e21/0001):
+#   SGLANG_DISAGGREGATION_WAITING_TIMEOUT 300 s (decode side, KVPoll.WaitingForInput: requests 3-8 aborted),
+#   sgl-router --request-timeout-secs 300 (the prefill upstream, queueing included), --stream-idle-timeout-secs 180,
+#   --stale-request-timeout-secs 600.
+# A deviation approved by the controller for that point (like GB300's client timeout); nothing else changes.
+[variant.tp2-1m-pd2p2d-longwait]
+description = "gpt-oss-120b base1128-tp2-1m PD 2P2D, decode-side KV wait and sgl-router timeouts 3600 s (one-shot 1M burst)"
+from = ["tp2-1m-pd2p2d"]
+[variant.tp2-1m-pd2p2d-longwait.env]
+SGLANG_DISAGGREGATION_WAITING_TIMEOUT = "3600"
+[variant.tp2-1m-pd2p2d-longwait.pd.router.args]
+request-timeout-secs = 3600
+stream-idle-timeout-secs = 3600
+stale-request-timeout-secs = 3600

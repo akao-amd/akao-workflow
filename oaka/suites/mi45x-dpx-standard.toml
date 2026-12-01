@@ -18,7 +18,7 @@
 # Draft:  oaka draft --suite mi45x-dpx-standard --profile <model>/<recipe> --gpus 4,5 [--thinking]
 #         [--port 31341] [--stack aiter@<commit> --stack sglang@<commit>]
 # writes tp1/, tp1x2/, tp2/ plan.toml under the task dir; run them one after another.
-# TP2 serves <profile>-tp2, the recipe's TP2 variant (tp = 2 and what TP2 needs: on these boxes
+# TP2 serves <profile>:tp2, the recipe's TP2 variant (tp = 2 and what TP2 needs: on these boxes
 # --disable-custom-all-reduce, as AiterCustomAllreduce hung TP2 across a GPU's partitions in DPX,
 # ROCm 10.0.0).  The draft fails, naming it, when the library has none: write it once per recipe.
 
@@ -46,4 +46,4 @@ lockstep = true
 name = "tp2"
 description = "TP2 across both partitions"
 servers = [[0, 1]]
-profile_suffix = "-tp2"
+variant = "tp2"

@@ -50,3 +50,32 @@ max-running-requests = 256
 page-size = 64
 disable-radix-cache = true
 kv-cache-dtype = "fp8_e4m3"
+
+# gpt-oss-120b/best-mi355 for traces (suite trace-1101), created 2026-11-01 (user, ww44 controller record 241).
+# The recipe is best-mi355's, unchanged: it serves prefill as plain EXTEND steps (no --enable-mixed-chunk), so
+# the trace client captures it as it is served.  What this profile adds is the stack it is traced with, which a
+# profile cannot carry (a plan's [stack.*]):
+#   SGLang = the image's SGLang + the K/V tail-row workaround of best-mi355's KNOWN ISSUE (CK's batch-prefill
+#   over-read): K and V handed to the kernel with one zeroed row past their end.  Two commits, from n10-17
+#   worker best355_n10, task 0001 (/2026/ww44/best355_n10/0001_best355_fault_debug/patches/):
+#     0001_sglang_k_tail_row.patch   aiter_utils.linear_k_with_tail; the 5D gather pads K (key_tail_rows=1)
+#     0002_sglang_v_tail_row.patch   V the same (linear_kv_with_tail; gather tail_rows=1)
+#   on SGLang 86f72e5b5c, the base of image rocm/sgl-dev:v0.5.22-rocm10-mi35x-20261028 (applied with `git am` on a
+#   branch of a worktree of /sgl-workspace/sglang, installed by [stack.sglang]).  AITER, Triton: the image's.
+#   Gated there: GSM8K 0.949-0.960 TP1, 0.955 TP2; 8k/1k c64 and 70k/300 c16 without a fault.
+[variant.trace]
+description = "gpt-oss-120b/best-mi355 for traces: the recipe unchanged; trace it on the SGLang K/V tail-row workaround (comments)"
+arch = []
+
+# gpt-oss-120b/best-mi355 at TP2.  Created 2026-10-30 (ww44, console) for a TP1 / TP2 fixed-seq
+# sweep on m12-17 (8x MI355X, gfx950).
+# Same recipe as best-mi355 (inherited via extends: its flags and env, the openai MXFP4
+# checkpoint); only the tp pin changes, 1 -> 2.  best-mi355 pins tp = 1, so a plan giving it two
+# GPUs is rejected; tp cannot be a plan override, hence this child profile.
+# Custom all-reduce is left on, as in gpt-oss-120b/mi35x-nightly-tp2: the DPX hang the gfx1250
+# TP2 profiles avoid was seen on gfx1250 partitions, not on MI355X.
+# Untested at TP2 as of its creation.  best-mi355's KNOWN ISSUE (CK batch-prefill over-read, aiter#6518) holds here
+# too: both TP2 servers of 10-30 faulted the same way.
+[variant.tp2]
+description = "gpt-oss-120b MXFP4 (openai), MI355X at TP2: the user's best-mi355 recipe"
+tp = 2

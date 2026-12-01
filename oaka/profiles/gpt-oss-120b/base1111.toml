@@ -63,3 +63,82 @@ SGLANG_6003_DECODE_Q = "bf16"
 
 [args]
 kv-cache-dtype = "fp8_e4m3"
+
+# gpt-oss-120b/base1111 for decode traces (TP1), as perf1101-trace is for perf1101: enable-mixed-chunk off, so a
+# newly admitted prompt's prefill is its own EXTEND step instead of a MIXED step inside the decode batch (a MIXED
+# step makes a decode capture unclean; read base1028-trace.toml).  Made 2026-11-26 for meta1124-mi450-trace
+# (user: "only decode traces; remove flags that keep the torch profiler from capturing"), not yet run.
+# The breakable prefill CUDA graph stays: at TP1 it traced fine (perf1101-trace, trace_e21/0001).
+[variant.trace]
+description = "gpt-oss-120b/base1111 for traces (TP1): enable-mixed-chunk off"
+arch = []
+[variant.trace.args]
+enable-mixed-chunk = false
+
+# gpt-oss-120b/base1111 at TP2: both partitions of one DPX GPU.  The TP2 layout of base1111 (TP1 recipe:
+# read base1111.toml first).  Extends gpt-oss-120b/perf1101-tp2, which extends base1028-tp2 (RCCL all-reduce).
+# Only the differences are here:
+#   disable-custom-all-reduce = false (drops base1028-tp2's true, so custom all-reduce is on)
+#       Nov01, task 6002: AITER #7155 (b383e3fdd).  Decode collectives 3.04 -> 0.52 ms/step; the in-layer all-reduce
+#       is aiter::ar_ll_gfx1250 at 5-7.5 us/call.  Fusion (--enable-aiter-allreduce-fusion) stays OFF: 18 us/call, slower.
+#       Measured, A-B-A on h13-14 GPUs 6,7: 1k/1k c32 x1.325 (custom AR alone), 8k/1k c32 x1.251.
+#   kv-cache-dtype = fp8_e4m3, with SGLANG_6003_PREFILL_Q = static and SGLANG_6003_DECODE_Q = bf16
+#       Nov05, task 6003 arm B3, measured at TP2 on the draft1107 TP2 profile: 1k/1k c32 x1.340, 8k/1k c32 x1.289,
+#       8k/1k c64 x1.223 over perf1101-tp2 (GSM8K 0.958).  Accuracy was checked at TP1 only: RULER2 64k n=600
+#       fp8 0.666 vs bf16 0.664; RULER2 127k n=240 fp8 0.467 vs bf16 0.511 (-4.4 +- 2.2 pts).  RULER at TP2 was NOT
+#       run.  Do not serve fp8 KV above 64k at TP2 without that gate.
+# Trees, the [stack.<pkg>] commits and the feature list: base1111.toml (identical at TP2).  Plan: install
+# Triton 3c186fe6f1, AITER 690aba898, SGLang 160eaee014 from akao-amd's base1111 branches.  Nov06 is dropped
+# (base1111.toml, "Dropped").  Measured on these trees: 3100_base1111_suite, TP2 GSM8K 0.961, 1k/1k c64 9491,
+# 8k/1k c64 5689, 70k/300 c4 224 output tok/s.
+# Also inherited at TP2, and measured in the same stack: the breakable prefill graph (Nov08, +13 % at 1k c32, 0
+# hangs without the profiler), the profiler sync (Nov09, which stops the TP2 trace hang; serving does not profile),
+# F6 gather+quant and TopK bypass (perf1101's env), the F17 UA3D config.  Nov04 (BLOCK_M 256 for <= 8 seqs) is on at
+# TP2 too: it gives 70k/300 c4 +2.9 %, and costs about 2.5 % at 1k c16 (6961, B4 vs B1).  Not separated more finely.
+# Not at TP2: Nov03's grouped-MoE tile rows are for TP1's inter_dim 3072 only; TP2 (1536) has no rows in the CSV.
+[variant.tp2]
+description = "gpt-oss-120b base1111 at TP2 (both partitions of one DPX GPU): perf1101-tp2 + custom all-reduce (AITER #7155) + fp8_e4m3 KV (prefill q static, decode q bf16)"
+[variant.tp2.args]
+disable-custom-all-reduce = false
+
+# gpt-oss-120b/base1111-tp2 for decode traces, as perf1101-tp2-trace is for perf1101-tp2: enable-mixed-chunk off
+# (as base1111-trace), and the prefill CUDA graph disabled, because the breakable one hung TP2 servers under the
+# profiler on the first prefill after a prefill capture was armed (perf1101-tp2-trace.toml, trace_e21/0001: 10/10).
+# Decode-only traces (prefill_steps = 0) arm no prefill capture, but prefill is not measured here, so the graph is
+# dropped rather than risked.  Made 2026-11-26 for meta1124-mi450-trace, not yet run.
+[variant.tp2-trace]
+description = "gpt-oss-120b/base1111-tp2 for traces: enable-mixed-chunk off, prefill CUDA graph disabled"
+from = ["tp2"]
+arch = []
+[variant.tp2-trace.args]
+enable-mixed-chunk = false
+cuda-graph-backend-prefill = "disabled"
+
+# gpt-oss-120b/base1111-tp2 with expert parallelism 2: attention at TP2 across both partitions of one DPX GPU, the
+# 128 experts split 64 + 64 over the two ranks (--ep-size 2) instead of each expert's columns.  Derived 2026-11-11
+# from base1111-tp2 (user) for suite mi45x-dpx-ep's tp2ep2 layout, as base1028-tp2ep2 was from base1028-tp2.
+# Everything else is base1111-tp2's, inherited: trees (akao-amd base1111), env, args, custom all-reduce, fp8 KV.
+# What EP changes on the base1111 SGLang tree (quark_w4a8_mxfp4_moe.py, aiter_mxfp4_w4a8_moe.py):
+#   - moe_ep_size > 1 builds an expert map and does NOT take the FlyDSL switch ("FlyDSL's grouped MoE has no
+#     expert-parallel form here").  SGLANG_GFX1250_W4A8_FLYDSL and _MIN_TOKENS are inert; every MoE batch runs
+#     aiter moe_gemm_a8w4 on the backend SGLANG_GFX1250_W4A8_BACKEND picks: "triton" (inherited), the backend
+#     Meta's MI450X EP=2 run also used (AITER_A8W4_BACKEND=triton; gluon's kernels are faster but its per-call
+#     CPU cost made it slower end to end there).
+#   - SGLANG_GFX1250_W4A8_FUSED_GATHER_QUANT and _KERNEL_GATHER are inert (both require expert_map is None): EP
+#     gathers rows in torch (vectorized_gather_kernel) after _ep_routing.
+#   - SGLANG_GFX1250_W4A8_BYPASS_TOPK stays active: it needs only moe-a2a-backend none (the default), which this
+#     path also needs (the gfx1250 scheme bypasses SGLang's MoeRunner and combines by the TP all-reduce).
+#   - ep-size must equal tp-size here (ep_size * moe_dp_size == tp_size, moe_dp_size 1).  No other MoE argument is
+#     needed: no a2a backend (deepep/mooncake do not reach the gfx1250 W4A8 path), no EPLB or redundant experts
+#     (2 ranks).
+# So this layout measures EP *and* the non-FlyDSL MoE at once; read its numbers against tp2 with that in mind.
+# Meta's MI450X TP2 comparison (same flags, only --ep-size 2 added; SGLang v0.5.22 era): EP=2 decode 4-40 %
+# below EP=1, prefill MoE overhead 3.1 -> 20.0 ms per 8k prompt (torch gather), expert GEMMs 70.6 -> 50.7 ms.
+# Measured 2026-11-11, /2026/ww46/suite_base1111/3200_base1111_tp2ep2 (f19-17, all 4 pairs, 15 points): GSM8K 0.959-0.963
+#   on 4 servers.  Output tok/s against base1111-tp2 (3100_base1111_suite): geomean 0.707 (0.635-0.811); 1k/1k 0.66,
+#   8k/1k 0.68, 70k/300 0.80; TPOT +23-58 %.  EP and the triton MoE (no FlyDSL/gluon) are not separated.
+[variant.tp2ep2]
+description = "gpt-oss-120b base1111 at TP2 with expert parallelism 2 (both partitions of one DPX GPU); FlyDSL switch inert under EP"
+from = ["tp2"]
+[variant.tp2ep2.args]
+ep-size = 2

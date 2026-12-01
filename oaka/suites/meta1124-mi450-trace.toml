@@ -4,8 +4,8 @@
 # tp1x2 is not traced: trace clients take no lockstep, so its servers would be traced one at a time, which
 # is tp1 with an idle sibling.
 #
-# Layouts serve the recipe's trace variants: tp1 <recipe>-trace, tp2 <recipe>-tp2-trace (mixed chunk off;
-# TP2 also without the prefill CUDA graph): gpt-oss-120b/base1111-trace and base1111-tp2-trace exist.
+# Layouts serve the recipe's trace variants: tp1 <recipe>:trace, tp2 <recipe>:tp2-trace (mixed chunk off;
+# TP2 also without the prefill CUDA graph): gpt-oss-120b/base1111:trace and base1111:tp2-trace exist.
 #
 # Draft:  oaka draft --suite meta1124-mi450-trace --profile <model>/<recipe> --gpus 4,5 [--port N]
 
@@ -18,10 +18,10 @@ partitions_of_one_gpu = true
 name = "tp1"
 description = "one TP1 server on the first partition; the sibling idle"
 servers = [[0]]
-profile_suffix = "-trace"
+variant = "trace"
 
 [[layout]]
 name = "tp2"
 description = "one TP2 server across both partitions of one GPU"
 servers = [[0, 1]]
-profile_suffix = "-tp2-trace"
+variant = "tp2-trace"

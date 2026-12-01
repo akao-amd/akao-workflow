@@ -120,3 +120,34 @@ page-size = 64
 chunked-prefill-size = 3072
 max-prefill-tokens = 3072
 disable-radix-cache = true
+
+# gpt-oss-120b/best_known_1026 as prefill-decode disaggregation on one physical MI45x GPU in DPX mode:
+# one TP1 prefill server and one TP1 decode server, one per partition, sglang_router in front (the
+# pd1p1d layout of the mi45x-dpx-extra suite).  Created 2026-10-26; not measured yet.
+# KV moves between the two servers by Mooncake over TCP, as gpt-oss-120b/base1021-tp2-pdd (the only
+# PD recipe measured here so far; no RDMA between a GPU's partitions is set up in these images).
+# Everything else is best_known_1026's, including its trees (see there for the [stack]).
+[variant.pd1p1d]
+description = "gpt-oss-120b best_known_1026, PD: 1 TP1 prefill + 1 TP1 decode (Mooncake over TCP), sglang_router in front"
+[variant.pd1p1d.env]
+MOONCAKE_PROTOCOL = "tcp"
+MC_FORCE_TCP = "1"
+[variant.pd1p1d.args]
+disaggregation-transfer-backend = "mooncake"
+[variant.pd1p1d.pd.prefill]
+count = 1
+[variant.pd1p1d.pd.decode]
+count = 1
+
+# gpt-oss-120b/best_known_1026 at TP2: both partitions of one physical MI45x GPU in DPX mode (the tp2
+# layout of the mi45x-dpx-standard suite).  Created 2026-10-26; not measured yet.
+# The recipe, its trees and its [stack] are best_known_1026's (inherited), with tp 1 -> 2 and
+# --disable-custom-all-reduce: AiterCustomAllreduce hung TP2 on a GPU's two partitions in DPX mode
+# (gpt-oss-120b/tp2, ROCm 10.0.0), so every TP2 recipe here falls back to RCCL all-reduce, as
+# gpt-oss-120b/base1021-tp2 does.  The tuned gfx1250 Triton MoE table was swept for the TP1 shapes:
+# at TP2 the expert GEMMs run on entries tuned for other shapes (best-tp2's caveat).
+[variant.tp2]
+description = "gpt-oss-120b best_known_1026 at TP2 (both partitions of one DPX GPU), RCCL all-reduce"
+tp = 2
+[variant.tp2.args]
+disable-custom-all-reduce = true

@@ -23,3 +23,24 @@ SGLANG_2X_DECODE_Q_FP8_ROPE = false
 AITER_UA_DECODE_TWO_HEADS = false
 SGLANG_ENABLE_SHARDED_GREEDY_DECODE = "1"
 SGLANG_ENABLE_AITER_FP8_PREFILL_Q = "1"
+
+[variant.32k]
+description = "gpt-oss-120b base1128-sorted-32k (TP1): base1128-32k's server, sorted trees, no experiment switches"
+
+[variant.128k]
+description = "gpt-oss-120b base1128-sorted-128k (TP1): base1128-128k's server, sorted trees, no experiment switches"
+
+[variant.1m]
+description = "gpt-oss-120b base1128-sorted-1m (TP1): base1128-1m's server, sorted trees, no experiment switches"
+
+[variant.tp2]
+description = "gpt-oss-120b base1128-sorted-tp2 (TP2): base1128-tp2's server, sorted trees, no experiment switches"
+
+[variant.tp2-32k]
+description = "gpt-oss-120b base1128-sorted-tp2-32k (TP2): base1128-tp2-32k's server, sorted trees, no experiment switches"
+
+[variant.tp2-128k]
+description = "gpt-oss-120b base1128-sorted-tp2-128k (TP2): base1128-tp2-128k's server, sorted trees, no experiment switches"
+
+[variant.tp2-1m]
+description = "gpt-oss-120b base1128-sorted-tp2-1m (TP2): base1128-tp2-1m's server, sorted trees, no experiment switches"

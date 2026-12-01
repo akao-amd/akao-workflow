@@ -16,3 +16,36 @@ extends = "gpt-oss-120b/base1130_v1"
 AITER_32K_MOE_UP_ROW_TILES = "1"
 SGLANG_32K_DENSE_FP8 = "1"
 SGLANG_32K_DENSE_FP8_O_PROJ = "1"
+
+[variant.32k]
+description = "gpt-oss-120b base1130_v3-32k : base1130_v1-32k + paired MoE up tiles + FP8 qkv/o_proj"
+
+[variant.128k]
+description = "gpt-oss-120b base1130_v3-128k : base1130_v1-128k + paired MoE up tiles + FP8 qkv/o_proj"
+
+#   SGLANG_32K_DENSE_FP8, SGLANG_32K_DENSE_FP8_O_PROJ: OFF at 1M (user 12-01): same-session v1/v3 A/B (worker 0006) gave
+#   TP1x2 1M +2.0 % slower with FP8, TP2 1M -0.52 % (inside the spread); the up-tile switch is inactive at c8/c3, so 1M
+#   runs base1130_v1's code paths on the v3 trees.
+[variant.1m]
+description = "gpt-oss-120b base1130_v3-1m : base1130_v1-1m + paired MoE up tiles (FP8 off at 1M)"
+[variant.1m.env]
+SGLANG_32K_DENSE_FP8 = false
+SGLANG_32K_DENSE_FP8_O_PROJ = false
+
+[variant.tp2]
+description = "gpt-oss-120b base1130_v3-tp2 : base1130_v1-tp2 + paired MoE up tiles + FP8 qkv/o_proj"
+
+[variant.tp2-32k]
+description = "gpt-oss-120b base1130_v3-tp2-32k : base1130_v1-tp2-32k + paired MoE up tiles + FP8 qkv/o_proj"
+
+[variant.tp2-128k]
+description = "gpt-oss-120b base1130_v3-tp2-128k : base1130_v1-tp2-128k + paired MoE up tiles + FP8 qkv/o_proj"
+
+#   SGLANG_32K_DENSE_FP8, SGLANG_32K_DENSE_FP8_O_PROJ: OFF at 1M (user 12-01): same-session v1/v3 A/B (worker 0006) gave
+#   TP1x2 1M +2.0 % slower with FP8, TP2 1M -0.52 % (inside the spread); the up-tile switch is inactive at c8/c3, so 1M
+#   runs base1130_v1's code paths on the v3 trees.
+[variant.tp2-1m]
+description = "gpt-oss-120b base1130_v3-tp2-1m : base1130_v1-tp2-1m + paired MoE up tiles (FP8 off at 1M)"
+[variant.tp2-1m.env]
+SGLANG_32K_DENSE_FP8 = false
+SGLANG_32K_DENSE_FP8_O_PROJ = false

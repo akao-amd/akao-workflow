@@ -5,7 +5,7 @@
 #           sglang_router in front (oaka's [pd] profiles: the router is the plan server).  Same ISL/OSL
 #           pairs, concurrencies and GSM8K gate as the standard layouts.
 #
-# It serves <profile>-pd1p1d: the measured recipe's PD variant, a profile in the library that extends
+# It serves <profile>:pd1p1d: the measured recipe's PD variant, a profile in the library that extends
 # it with tp = 1 and a [pd] table (one prefill, one decode; KV transfer settings).  The draft fails,
 # naming it, when there is none: write it once per recipe (gpt-oss-120b/best_known_1026-pd1p1d is one).
 
@@ -16,4 +16,4 @@ extends = "mi45x-dpx-standard"
 name = "pd1p1d"
 description = "1 TP1 prefill + 1 TP1 decode on the two partitions, router in front"
 servers = [[0, 1]]
-profile_suffix = "-pd1p1d"
+variant = "pd1p1d"

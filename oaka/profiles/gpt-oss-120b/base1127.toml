@@ -22,3 +22,24 @@ SGLANG_2X_SHARDED_GREEDY = "1"
 SGLANG_2X_BF16_GATHER_SOFTCAP = "1"
 AITER_UA_DECODE_HOIST = "1"
 SGLANG_6003_DECODE_Q = "dynamic"
+
+[variant.32k]
+description = "gpt-oss-120b/base1126-32k (per-shape settings) on stack base1127 + the 11-27 decode changes"
+
+[variant.128k]
+description = "gpt-oss-120b/base1126-128k (per-shape settings) on stack base1127 + the 11-27 decode changes"
+
+[variant.1m]
+description = "gpt-oss-120b/base1126-1m (per-shape settings) on stack base1127 + the 11-27 decode changes"
+
+[variant.tp2]
+description = "gpt-oss-120b base1127 at TP2: base1126-tp2 + the 11-27 decode changes"
+
+[variant.tp2-32k]
+description = "gpt-oss-120b/base1126-tp2-32k (per-shape settings) on stack base1127 + the 11-27 decode changes"
+
+[variant.tp2-128k]
+description = "gpt-oss-120b/base1126-tp2-128k (per-shape settings) on stack base1127 + the 11-27 decode changes"
+
+[variant.tp2-1m]
+description = "gpt-oss-120b/base1126-tp2-1m (per-shape settings) on stack base1127 + the 11-27 decode changes"
