@@ -121,7 +121,10 @@ run chmod 0775 "$MNT/models"
 
 # ---- 3. docker and containerd roots --------------------------------------------------------
 want_docker=$MNT/docker want_ctrd=$MNT/containerd
-cur_docker=$(docker info --format '{{.DockerRootDir}}' 2>/dev/null || echo "?")
+# A stopped daemon makes `docker info` print an empty line before it fails: "?" replaces the output, not
+# follows it, or the guard below never fires and the script dies silently at `docker ps` (pipefail; d21-15, 12-01).
+cur_docker=$(docker info --format '{{.DockerRootDir}}' 2>/dev/null) || cur_docker=
+[ -n "$cur_docker" ] || cur_docker="?"
 ctrd_conf=/etc/containerd/config.toml
 cur_ctrd=$(sed -n 's/^root *= *"\(.*\)"/\1/p' "$ctrd_conf" 2>/dev/null | head -1)
 cur_ctrd=${cur_ctrd:-/var/lib/containerd}
