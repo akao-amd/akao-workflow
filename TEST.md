@@ -147,7 +147,8 @@ cargo tests).  Each prints
   has what trace clients wrap, the serving engines python finds (SGLang, vllm, ATOM; FAIL only
   when none), `pd router` (`sglang_router`) and `pd mooncake` (warn when a PD profile for this
   machine needs one that is missing), the artifact root, the worker's clone of the repo
-  (`$AKAO_REPO_ROOT`, warn only), `sgl-eval` and `oaka` on PATH (warn only).
+  (`$AKAO_REPO_ROOT`, warn only), `sgl-eval` and `oaka` on PATH (warn only), `cargo` on PATH or
+  in `~/.cargo/bin` when a `stacks.toml` recipe uses it (warn only).
 
 Run them after `akao init`, and first when a run fails for environmental reasons.
 `cargo test` proves each doctor catches what it claims (`akao/tests/doctor.rs`,

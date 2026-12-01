@@ -780,6 +780,16 @@ pub fn run(state: &State, r: &Runner, opts: &Options) -> Result<Plan> {
             "command -v sgl-eval >/dev/null || python3 -m pip install sgl-eval \
              || echo 'warning: pip install sgl-eval failed; gsm8k clients will not run here'",
         ))?;
+        // cargo, which the library's SGLang recipe needs (sglang.srt.rust_extensions): rustup
+        // into the container's home, where that recipe looks (~/.cargo/bin).  Without it a
+        // [stack.sglang] install fails after Triton's and AITER's long builds (d21-04, 12-01).
+        // Not fatal, like sgl-eval: oaka doctor then warns.
+        r.run(&p.exec(
+            &[],
+            "command -v cargo >/dev/null || test -x /root/.cargo/bin/cargo \
+             || curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y -q \
+             || echo 'warning: rustup failed; [stack.sglang] cannot install here'",
+        ))?;
         // oaka came with the clone (step 8); put it on PATH for the worker agent.
         let oaka = format!("{}/oaka/bin/oaka", state::WORKER_REPO);
         r.run(&p.exec(

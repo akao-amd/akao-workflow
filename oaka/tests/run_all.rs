@@ -1153,6 +1153,43 @@ fn doctor_reports_missing_prerequisites() {
             && text.contains("stack fakepkg fakepkg imports from nowhere; recipes: any GPU arch"),
         "{text}"
     );
+    // No recipe builds Rust: no cargo line.  One that does (SGLang's): cargo on PATH or in
+    // ~/.cargo/bin, else a warning naming the package.
+    assert!(!text.contains("cargo"), "{text}");
+    let stacks = sb.root.join("lib/stacks.toml");
+    let fake = fs::read_to_string(&stacks).unwrap();
+    fs::write(
+        &stacks,
+        fake.replace("install = '''", "install = '''\ncommand -v cargo\n"),
+    )
+    .unwrap();
+    let home = sb.root.join("home");
+    fs::create_dir_all(&home).unwrap();
+    let bare = format!("{}:/usr/bin:/bin", sb.root.join("bin").display());
+    let doctor = || {
+        let out = sb
+            .oaka(&["doctor"])
+            .env("PATH", &bare)
+            .env("HOME", &home)
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    let text = doctor();
+    assert!(
+        text.contains("warn  cargo       neither on PATH nor in ~/.cargo/bin; [stack.fakepkg] cannot install"),
+        "{text}"
+    );
+    fs::create_dir_all(home.join(".cargo/bin")).unwrap();
+    fs::write(home.join(".cargo/bin/cargo"), "#!/bin/sh\n").unwrap();
+    Command::new("chmod")
+        .arg("+x")
+        .arg(home.join(".cargo/bin/cargo"))
+        .status()
+        .unwrap();
+    let text = doctor();
+    let want = format!("ok    cargo       {}", home.join(".cargo/bin/cargo").display());
+    assert!(text.contains(&want), "{text}");
     fs::write(sb.root.join("lib/stacks.toml"), "[x]\nrepo = 'relative'\n").unwrap();
     let text = String::from_utf8_lossy(&sb.oaka(&["doctor"]).output().unwrap().stdout).into_owned();
     assert!(text.contains("FAIL  stacks"), "{text}");

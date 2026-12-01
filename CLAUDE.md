@@ -339,8 +339,8 @@ repo checkout (`$AKAO_REPO_ROOT`, `state::shippable_repo`) is checked before ste
    clone's `oaka/bin/oaka`.
 9. From the clone's `utils/`: gh, the claude agent (and, where the container cannot resolve
    llm-api.amd.com, the console's `utils/agent_greenhouse.sh route`: the gateway through a
-   tunnel from the console); then sgl-eval (each skipped if already
-   present; sgl-eval failing only warns: mirrored images may refuse pip); link
+   tunnel from the console); then sgl-eval and rustup (cargo: the SGLang recipe builds Rust)
+   (each skipped if already present; either failing only warns: mirrored images may refuse pip); link
    the clone's `oaka/bin/oaka` to `/usr/local/bin/oaka`
 10. `/<year>/nocopy/InferenceX` (`infx_sync_script`): clone `infx_repo` the first time, later
    fetch and check out origin's latest `main` from any branch or commit, unless that would

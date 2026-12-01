@@ -111,7 +111,8 @@ image (else init fails and names the one it runs):
    fast-forwarded only while the clone is on `main`, clean and behind — a worker's own
    commits or edits are never moved
 9. from that clone's `utils/`: `install_gh.sh`, `agent.sh --yes`; then `pip install sgl-eval`
-   (a failure only warns) — each skipped when already present; link `oaka` into
+   and rustup into `/root/.cargo` (cargo, which `[stack.sglang]` needs; a failure of either only
+   warns) — each skipped when already present; link `oaka` into
    `/usr/local/bin`
 10. clone InferenceX into `/<year>/nocopy/InferenceX`, or bring the box's checkout to origin's
     latest `main` (left as is, with a warning, when that would lose uncommitted changes or

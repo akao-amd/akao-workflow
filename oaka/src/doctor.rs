@@ -520,4 +520,40 @@ fn check_stacks(r: &mut Report, lib: &Library) {
             _ => r.ok(&what, line),
         }
     }
+    check_cargo(r, &stacks);
+}
+
+/// cargo, for the packages whose recipe builds Rust (SGLang's rust_extensions).  A fresh
+/// container home has none, and the install then fails after Triton's and AITER's long
+/// builds (d21-04, 12-01).  The recipes look on PATH and in ~/.cargo/bin (rustup's place).
+fn check_cargo(r: &mut Report, stacks: &stack::Stacks) {
+    let users: Vec<&str> = stacks
+        .packages
+        .iter()
+        .filter(|(_, p)| match &p.install {
+            stack::Install::Any(s) => s.contains("cargo"),
+            stack::Install::ByArch(t) => t.values().any(|s| s.contains("cargo")),
+        })
+        .map(|(n, _)| n.as_str())
+        .collect();
+    if users.is_empty() {
+        return;
+    }
+    let rustup = std::env::var_os("HOME")
+        .map(|h| Path::new(&h).join(".cargo/bin/cargo"))
+        .filter(|p| {
+            p.metadata()
+                .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        });
+    match which("cargo").or(rustup) {
+        Some(p) => r.ok("cargo", p.display().to_string()),
+        None => r.warn(
+            "cargo",
+            format!(
+                "neither on PATH nor in ~/.cargo/bin; [stack.{}] cannot install (akao init installs rustup; \
+                 else curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y)",
+                users.join("], [stack.")
+            ),
+        ),
+    }
 }
