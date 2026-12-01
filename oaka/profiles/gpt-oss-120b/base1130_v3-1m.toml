@@ -5,14 +5,13 @@
 # Switches (default off in the trees, on here). The up tiles are exact; FP8 changes numerics (GSM8K unchanged ~0.96,
 # logit top-1 agreement 0.980 vs BF16; risk accepted by the user 12-01). Evidence: controller ww49/main 041_dev32k, 089.
 #   AITER_32K_MOE_UP_ROW_TILES=1  # paired BM32/BN128/BK128 up tiles at c168 (exact; same-session -0.28..-0.51 %)
-#   SGLANG_32K_DENSE_FP8=1  # FP8 per-channel qkv_proj weights + per-token FP8 activations fused into the input norm
-#   SGLANG_32K_DENSE_FP8_O_PROJ=1  # also o_proj FP8 (stack A/B 0004: v2+FP8 vs v1 -2.3 % at 32k on two cards and at 128k)
+#   SGLANG_32K_DENSE_FP8, SGLANG_32K_DENSE_FP8_O_PROJ: OFF at 1M (user 12-01): same-session v1/v3 A/B (worker 0006) gave
+#   TP1x2 1M +2.0 % slower with FP8, TP2 1M -0.52 % (inside the spread); the up-tile switch is inactive at c8/c3, so 1M
+#   runs base1130_v1's code paths on the v3 trees.
 
-description = "gpt-oss-120b base1130_v3-1m : base1130_v1-1m + paired MoE up tiles + FP8 qkv/o_proj"
+description = "gpt-oss-120b base1130_v3-1m : base1130_v1-1m + paired MoE up tiles (FP8 off at 1M)"
 arch = ["gfx1250"]
 extends = "gpt-oss-120b/base1130_v1-1m"
 
 [env]
 AITER_32K_MOE_UP_ROW_TILES = "1"
-SGLANG_32K_DENSE_FP8 = "1"
-SGLANG_32K_DENSE_FP8_O_PROJ = "1"
