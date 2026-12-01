@@ -103,7 +103,9 @@ belong on the spare ones. Do this only when the user asks for it on that box, an
 as root. It puts every **unused** whole NVMe disk into one RAID0 array: no partitions, no
 `wipefs` signature, no md superblock, not mounted, not the root disk. It formats the array
 XFS, mounts it at `/mnt/raid` (fstab by UUID, `nofail`; the array goes in mdadm.conf), and
-makes `/mnt/raid/models`, owned by the login. Then it moves docker's `data-root` to
+makes `/mnt/raid/models`, owned by the login. An array made earlier but not mounted (one XFS md
+array, e.g. after a reinstall: d21-15, d21-18, 12-01) is mounted as it is, never recreated or
+reformatted, with the same fstab and mdadm.conf entries. Then it moves docker's `data-root` to
 `/mnt/raid/docker` **and** containerd's `root` to `/mnt/raid/containerd`. Docker 29's
 containerd image store keeps its images in containerd's root, so moving only docker's leaves
 them on the system disk. It is idempotent. It refuses to restart docker while any container

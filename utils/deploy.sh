@@ -14,7 +14,8 @@
 # /mnt/raid mount, array, daemon.json data-root or containerd root is kept.
 #
 # Unused disk = whole disk named nvme*n*, no partitions, no filesystem/RAID signature
-# (wipefs), not mounted, not an md member, not holding the root filesystem.
+# (wipefs), not mounted, not an md member, not holding the root filesystem.  An existing
+# unmounted XFS md array (one) is mounted instead, as it is.
 # Refuses to restart docker while any container exists, unless --hide-containers (their owners
 # agreed): they then stay, hidden, under the old roots.  The old /var/lib/docker and
 # /var/lib/containerd are left in place (not copied, not deleted).
@@ -28,7 +29,7 @@ for a in "$@"; do
   case $a in
     --yes) APPLY=1 ;;
     --hide-containers) HIDE=1 ;;
-    -h|--help) sed -n '2,20p' "$0" 2>/dev/null || true; exit 0 ;;
+    -h|--help) sed -n '2,21p' "$0" 2>/dev/null || true; exit 0 ;;
     *) echo "deploy.sh: unknown argument $a" >&2; exit 2 ;;
   esac
 done
@@ -44,8 +45,25 @@ done
 [ "$APPLY" = 1 ] || say "# dry run: nothing is changed; rerun with --yes"
 
 # ---- 1. the array and its mount ---------------------------------------------------------
+# An array made earlier but not mounted (d21-15, d21-18 after a reinstall, 12-01: the disks are md
+# members, so none is "unused") is mounted as it is: never recreated, never reformatted.
+existing=()
+for b in /sys/block/md*; do
+  [ -e "$b" ] || continue
+  md=/dev/${b##*/}
+  [ "$(blkid -o value -s TYPE "$md" 2>/dev/null)" = xfs ] || continue
+  [ -z "$(lsblk -n -o MOUNTPOINTS "$md" | tr -d '[:space:]')" ] || continue
+  existing+=("$md")
+done
 if findmnt -n "$MNT" >/dev/null; then
   say "# $MNT already mounted: $(findmnt -n -o SOURCE,FSTYPE,SIZE "$MNT")"
+elif [ ${#existing[@]} -gt 1 ]; then
+  die "several unmounted XFS arrays (${existing[*]}): which one is $MNT is the box owner's call; mount it and rerun"
+elif [ ${#existing[@]} = 1 ]; then
+  md=${existing[0]}
+  say "# existing array $md: $(lsblk -dn -o TYPE,SIZE "$md" | xargs), xfs $(blkid -o value -s UUID "$md"), members $(ls /sys/block/${md#/dev/}/slaves | xargs): mounted as it is"
+  run mkdir -p "$MNT"
+  run mount "$md" "$MNT"
 else
   root_disk=$(lsblk -no PKNAME "$(findmnt -n -o SOURCE /)" 2>/dev/null || true)
   disks=()
