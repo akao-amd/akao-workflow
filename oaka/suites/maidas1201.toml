@@ -1,0 +1,88 @@
+# maidas1201 (controller new_tray 027, 2026-12-01; the user's request of 12-01): meta1124-mi450's six layouts on one
+# physical MI45x GPU in DPX mode (plan GPUs 2k, 2k+1), unchanged, plus three TP2EP2 layouts: one TP2 server across both
+# partitions with expert parallelism 2 and MORI dispatch/combine, at TP2's points.  They serve
+# <profile>:tp2ep2-<shape> (gpt-oss-120b/base1130_v3:tp2ep2-32k etc.: tp2-<shape> + ep-size 2 + moe-a2a-backend mori;
+# the recipe's file gives each argument's reason).
+#
+# Self-contained, not `extends = "meta1124-mi450"`, so that suite stays as it is; kept in step with it by hand (its
+# header gives the concurrencies' reasons): range ratio 0.8, the GSM8K gate 0.93.
+# Usability gate for tp2ep2 (brief A2): before any number, show MORI dispatching and combining in the live server,
+# GSM8K >= 0.93 on it, and which MoE kernel runs; never pass a number from a server whose a2a backend is not MORI.
+# The numbers for the sync-gpt-oss tracker are bench_one_batch runs against these servers (that repo's README,
+# "Method"); the fixed-seq clients the draft writes are oaka's own.
+#
+# Draft:  oaka draft --suite maidas1201 --profile gpt-oss-120b/base1130_v3 --gpus 2k,2k+1 --thinking [--port N]
+
+description = "maidas1201: meta1124-mi450 (TP1x2 c84/c22/c3, TP2 c168/c44/c8) + TP2EP2 with MORI at TP2's points; per-shape recipe variants; GSM8K gate"
+arch = ["gfx1250"]
+gpus = 2
+partitions_of_one_gpu = true
+points = [[32768, 1024, 168], [131072, 1024, 44], [1048576, 256, 8]]
+range_ratio = 0.8
+gsm8k = { min_score = 0.93 }
+
+[[layout]]
+name = "tp1x2-32k"
+description = "TP1 on each partition, together, 32768/1024 at 84 per server (half of TP2's)"
+servers = [[0], [1]]
+lockstep = true
+variant = "32k"
+points = [[32768, 1024, 84]]
+
+[[layout]]
+name = "tp1x2-128k"
+description = "TP1 on each partition, together, 131072/1024 at 22 per server (half of TP2's)"
+servers = [[0], [1]]
+lockstep = true
+variant = "128k"
+points = [[131072, 1024, 22]]
+
+[[layout]]
+name = "tp1x2-1m"
+description = "TP1 on each partition, together, 1048576/256 at 3 per server (half of TP2's)"
+servers = [[0], [1]]
+lockstep = true
+variant = "1m"
+points = [[1048576, 256, 3]]
+
+[[layout]]
+name = "tp2-32k"
+description = "one TP2 server across both partitions, 32768/1024 at 168"
+servers = [[0, 1]]
+variant = "tp2-32k"
+points = [[32768, 1024, 168]]
+
+[[layout]]
+name = "tp2-128k"
+description = "one TP2 server across both partitions, 131072/1024 at 44"
+servers = [[0, 1]]
+variant = "tp2-128k"
+points = [[131072, 1024, 44]]
+
+[[layout]]
+name = "tp2-1m"
+description = "one TP2 server across both partitions, 1048576/256 at 8"
+servers = [[0, 1]]
+variant = "tp2-1m"
+points = [[1048576, 256, 8]]
+
+[[layout]]
+name = "tp2ep2-32k"
+description = "one TP2 server across both partitions, EP 2 with MORI dispatch/combine, 32768/1024 at 168"
+servers = [[0, 1]]
+variant = "tp2ep2-32k"
+points = [[32768, 1024, 168]]
+
+[[layout]]
+name = "tp2ep2-128k"
+description = "one TP2 server across both partitions, EP 2 with MORI dispatch/combine, 131072/1024 at 44"
+servers = [[0, 1]]
+variant = "tp2ep2-128k"
+points = [[131072, 1024, 44]]
+
+[[layout]]
+name = "tp2ep2-1m"
+description = "one TP2 server across both partitions, EP 2 with MORI dispatch/combine, 1048576/256 at 8"
+servers = [[0, 1]]
+variant = "tp2ep2-1m"
+points = [[1048576, 256, 8]]

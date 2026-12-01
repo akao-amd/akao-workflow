@@ -49,3 +49,44 @@ description = "gpt-oss-120b base1130_v3-tp2-128k : base1130_v1-tp2-128k + paired
 [variant.tp2-1m]
 from = ["tp2", "1m"]
 description = "gpt-oss-120b base1130_v3-tp2-1m : base1130_v1-tp2-1m + paired MoE up tiles (FP8 off at 1M)"
+
+# TP2 with expert parallelism 2 and MORI as the a2a backend, for suite maidas1201's tp2ep2-<shape> layouts (controller
+# new_tray 027, 12-01): attention at TP2 across both partitions of one DPX GPU, the 128 experts split 64 + 64 over the
+# two ranks, tokens moved to their experts' rank by MORI's dispatch and back by its combine.  Derived from
+# base1111's [variant.tp2ep2] (from tp2, ep-size 2); base1111 ran with no a2a backend, because the gfx1250 W4A8 MoE
+# bypasses SGLang's MoeRunner and combines by the TP all-reduce.  That is still the code at fa3e1dda
+# (quark_w4a8_mxfp4_moe.py: create_moe_runner returns early on gfx1250; apply_weights reads
+# dispatch_output.topk_output and returns a StandardCombineInput): whether MORI engages on that path is the
+# usability gate of maidas1201 (task 0002_maidas1201 on d21-15); never pass a number from a server where it does not.
+# Per argument:
+#   ep-size = 2                     experts split over the two TP ranks (ep_size * moe_dp_size == tp_size, moe_dp 1)
+#   moe-a2a-backend = "mori"        MORI dispatch/combine instead of the TP all-reduce combine (the layout's point);
+#                                   SGLANG_MORI_EP_V2 defaults to true at fa3e1dda: EPv2 (FusedMoE + MORI dispatcher,
+#                                   cco intranode kernels), deepep-mode auto -> normal (moe_hook.py)
+#   SGLANG_MORI_NUM_MAX_DISPATCH_TOKENS_PER_RANK = 16384
+#                                   moe_hook.py asserts it >= chunked-prefill-size (16384 in every tp2-<shape>;
+#                                   default 4096)
+#   SGLANG_GFX1250_W4A8_BYPASS_TOPK stays inherited "1": gpt_oss.py applies it only with a2a backend none, so it is
+#                                   inert here (the TopK computes standard ids/weights for MORI's dispatch)
+#   FlyDSL switches inherited, inert under EP (expert_map set: the triton moe_gemm_a8w4 path), as in base1111
+[variant.tp2ep2]
+description = "gpt-oss-120b base1130_v3-tp2ep2 : base1130_v3-tp2 with expert parallelism 2 and MORI dispatch/combine"
+from = ["tp2"]
+[variant.tp2ep2.env]
+SGLANG_MORI_NUM_MAX_DISPATCH_TOKENS_PER_RANK = "16384"
+[variant.tp2ep2.args]
+ep-size = 2
+moe-a2a-backend = "mori"
+
+[variant.tp2ep2-32k]
+from = ["tp2-32k", "tp2ep2"]
+description = "gpt-oss-120b base1130_v3-tp2ep2-32k : base1130_v3-tp2-32k with EP 2 and MORI dispatch/combine"
+
+[variant.tp2ep2-128k]
+from = ["tp2-128k", "tp2ep2"]
+description = "gpt-oss-120b base1130_v3-tp2ep2-128k : base1130_v3-tp2-128k with EP 2 and MORI dispatch/combine"
+
+# FP8 qkv/o_proj off, as tp2-1m.
+[variant.tp2ep2-1m]
+from = ["tp2-1m", "tp2ep2"]
+description = "gpt-oss-120b base1130_v3-tp2ep2-1m : base1130_v3-tp2-1m with EP 2 and MORI dispatch/combine (FP8 off at 1M)"
