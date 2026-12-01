@@ -530,7 +530,7 @@ reference is `oaka/README.md`.  The invariants that code changes must keep:
   `false` removes an inherited entry.  `profile save` writes exactly that delta.
 - **A profile is a file with its variants** (`[variant.<name>]`, served as `<recipe>:<name>`,
   `Library::resolve`): per file from the root, the top level then the tables of the variants the
-  asked one composes (`from`); variants are inherited by name; composed variants may not set a key
+  asked one composes (`from`); variants are inherited by name, but a file serves only those it declares; composed variants may not set a key
   differently (`check_conflicts`).  `Library::find` keeps the old `<recipe>-<variant>` names
   resolving; keep it so (plans and briefs on boxes name profiles that way).
 - **Library files are self-contained**: a profile may reference only another profile

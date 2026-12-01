@@ -502,6 +502,9 @@ fn show(lib: &Library, name: &str) -> Result<()> {
             p.composition.join(" + ")
         );
     }
+    for n in &p.notes {
+        println!("# note: {n}");
+    }
     let variants = lib.variants_of(&file)?;
     if p.variant.is_none() && !variants.is_empty() {
         println!("# variants: {}", variants.join(" "));

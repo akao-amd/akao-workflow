@@ -486,6 +486,8 @@ pub struct Profile {
     /// The variant asked for, and the variants it applies at each file level, in order.
     pub variant: Option<String>,
     pub composition: Vec<String>,
+    /// Things worth a warning that do not stop it (a child's `from` leaving out a parent's).
+    pub notes: Vec<String>,
     pub description: Option<String>,
     pub arch: Vec<Target>,
     pub engine: Engine,
@@ -822,21 +824,17 @@ impl Library {
         Ok(names)
     }
 
-    /// The variants profile file `file` can be asked for: those its chain declares (through
-    /// plain `extends`; a pinned parent's are not its own), in declaration order, nearest first.
+    /// The variants profile file `file` can be asked for: the ones it declares itself, in file
+    /// order.  A parent's variant is the child's only when the child names it (an empty
+    /// `[variant.<name>]` is enough): the file is the list of its layouts.  Their settings are
+    /// still inherited through the chain.
     pub fn variants_of(&self, file: &str) -> Result<Vec<String>> {
-        let mut out: Vec<String> = Vec::new();
-        for link in self.chain(file_part(file), None)? {
-            if link.variant.is_some() {
-                break;
-            }
-            for (k, _) in link.file.variants()? {
-                if !out.contains(&k) {
-                    out.push(k);
-                }
-            }
-        }
-        Ok(out)
+        Ok(self
+            .load_file(file_part(file))?
+            .variants()?
+            .into_iter()
+            .map(|(k, _)| k)
+            .collect())
     }
 
     pub fn load_file(&self, name: &str) -> Result<ProfileFile> {
@@ -868,12 +866,13 @@ impl Library {
             let variants = self.variants_of(file)?;
             if !variants.iter().any(|v| v == variant) {
                 bail!(
-                    "profile {file} has no variant {variant:?}; it has: {}",
+                    "profile {file} has no variant {variant:?} (it has: {}); add [variant.{variant}] to {}",
                     if variants.is_empty() {
                         "none".to_string()
                     } else {
                         variants.join(" ")
-                    }
+                    },
+                    self.profile_path(file).display()
                 );
             }
             return Ok((file.to_string(), Some(variant.to_string())));
@@ -935,30 +934,49 @@ impl Library {
     }
 
     /// The variants `variant` applies, in order (its `from`, depth first, then itself), with
-    /// `from` read from the nearest declaration in `links` (most derived first).
-    fn composition(links: &[&Link], variant: &str) -> Result<Vec<String>> {
-        fn from_of(links: &[&Link], v: &str) -> Result<Option<Vec<String>>> {
+    /// `from` read from the nearest declaration in `links` (most derived first); plus notes where
+    /// a nearer `from` leaves out variants a farther one composes (a child's `from` replaces).
+    fn composition(links: &[&Link], variant: &str) -> Result<(Vec<String>, Vec<String>)> {
+        fn from_of(links: &[&Link], v: &str, notes: &mut Vec<String>) -> Result<Option<Vec<String>>> {
             let mut declared = false;
+            let mut nearest: Option<(Vec<String>, String)> = None;
             for l in links {
                 if let Some(f) = l.file.variant_named(v)? {
                     declared = true;
-                    if f.from.is_some() {
-                        return Ok(f.from);
+                    if let Some(from) = f.from {
+                        match &nearest {
+                            None => nearest = Some((from, l.name.clone())),
+                            Some((near, by)) => {
+                                let dropped: Vec<&String> = from.iter().filter(|u| !near.contains(u)).collect();
+                                if !dropped.is_empty() {
+                                    notes.push(format!(
+                                        "[variant.{v}] from = {near:?} in {by} leaves out {dropped:?}, which {} composes",
+                                        l.name
+                                    ));
+                                }
+                            }
+                        }
                     }
                 }
             }
             if !declared {
                 bail!("variant {v:?} is not declared in {}", links[0].name);
             }
-            Ok(None)
+            Ok(nearest.map(|(f, _)| f))
         }
-        fn visit(links: &[&Link], v: &str, stack: &mut Vec<String>, out: &mut Vec<String>) -> Result<()> {
+        fn visit(
+            links: &[&Link],
+            v: &str,
+            stack: &mut Vec<String>,
+            out: &mut Vec<String>,
+            notes: &mut Vec<String>,
+        ) -> Result<()> {
             if stack.iter().any(|s| s == v) {
                 bail!("variant {v:?}: `from` cycle through {}", stack.join(" -> "));
             }
             stack.push(v.to_string());
-            for u in from_of(links, v)?.unwrap_or_default() {
-                visit(links, &u, stack, out).with_context(|| format!("[variant.{v}] from"))?;
+            for u in from_of(links, v, notes)?.unwrap_or_default() {
+                visit(links, &u, stack, out, notes).with_context(|| format!("[variant.{v}] from"))?;
             }
             stack.pop();
             if !out.iter().any(|o| o == v) {
@@ -966,9 +984,9 @@ impl Library {
             }
             Ok(())
         }
-        let mut out = Vec::new();
-        visit(links, variant, &mut Vec::new(), &mut out)?;
-        Ok(out)
+        let (mut out, mut notes) = (Vec::new(), Vec::new());
+        visit(links, variant, &mut Vec::new(), &mut out, &mut notes)?;
+        Ok((out, notes))
     }
 
     /// Load `name` (a file, `<file>:<variant>`, or an old `<file>-<variant>`) and apply its
@@ -984,6 +1002,7 @@ impl Library {
         // The composition of each run of links sharing an active variant, read from the run's
         // most derived link upward.
         let mut comps: Vec<Vec<String>> = Vec::with_capacity(chain.len());
+        let mut notes: Vec<String> = Vec::new();
         let mut i = 0;
         while i < chain.len() {
             let v = chain[i].variant.clone();
@@ -992,7 +1011,9 @@ impl Library {
                 None => Vec::new(),
                 Some(v) => {
                     let links: Vec<&Link> = chain[i..].iter().collect();
-                    Self::composition(&links, v).with_context(|| format!("profile {display}"))?
+                    let (comp, n) = Self::composition(&links, v).with_context(|| format!("profile {display}"))?;
+                    notes.extend(n);
+                    comp
                 }
             };
             for _ in i..run_end {
@@ -1029,6 +1050,7 @@ impl Library {
             name: display.clone(),
             variant: variant.clone(),
             composition: comps[0].clone(),
+            notes,
             description,
             arch: top_variant
                 .as_ref()
@@ -1099,6 +1121,8 @@ fn check_conflicts(tables: &[(String, VariantFile)], own: Option<&str>) -> Resul
                     "args" => t.args.contains_key(key),
                     "tp" => t.tp.is_some(),
                     "model" => t.model.is_some(),
+                    "arch" => t.arch.is_some(),
+                    "pd" => t.pd.is_some(),
                     _ => t.engine.is_some(),
                 }
         })
@@ -1116,6 +1140,12 @@ fn check_conflicts(tables: &[(String, VariantFile)], own: Option<&str>) -> Resul
         }
         if let Some(e) = t.engine {
             items.push(("engine", "engine".into(), e.to_string()));
+        }
+        if let Some(a) = &t.arch {
+            items.push(("arch", "arch".into(), targets_text(a)));
+        }
+        if let Some(pd) = &t.pd {
+            items.push(("pd", "[pd]".into(), toml::to_string(pd).unwrap_or_default()));
         }
         for (kind, key, value) in items {
             if let Some((_, _, v0, u0)) = seen.iter().find(|(k, n, _, _)| k == kind && *n == key) {
@@ -1173,6 +1203,7 @@ mod tests {
             name: "m/r".into(),
             variant: None,
             composition: vec![],
+            notes: vec![],
             description: None,
             arch: vec![],
             engine: Engine::Sglang,
@@ -1408,7 +1439,8 @@ mod tests {
         // A later recipe: its top level reaches every variant; it adds to one variant only.
         write(
             "m/r2",
-            "description = 'r2'\nextends = 'm/r1'\n[env]\nB = '2'\n[variant.32k.env]\nMEM = '2'\n",
+            "description = 'r2'\nextends = 'm/r1'\n[env]\nB = '2'\n[variant.tp2]\n[variant.32k.env]\nMEM = '2'\n\
+             [variant.tp2-32k]\n",
         );
         let env = |p: &Profile| {
             p.env
@@ -1450,11 +1482,14 @@ mod tests {
         assert!(lib.find("m/r2-nope").is_err());
         let e = format!("{:#}", lib.resolve("m/r2:nope").unwrap_err());
         assert!(
-            e.contains("has no variant \"nope\"; it has: 32k tp2 tp2-32k trace")
-                || e.contains("has no variant \"nope\""),
+            e.contains("has no variant \"nope\" (it has: tp2 32k tp2-32k); add [variant.nope]"),
             "{e}"
         );
-        assert_eq!(lib.variants_of("m/r2").unwrap(), ["32k", "tp2", "tp2-32k", "trace"]);
+        // A parent's variant the child does not name is not the child's: the file lists its layouts.
+        let e = format!("{:#}", lib.resolve("m/r2:trace").unwrap_err());
+        assert!(e.contains("add [variant.trace] to"), "{e}");
+        assert!(lib.find("m/r2-trace").is_err(), "nor under its old name");
+        assert_eq!(lib.variants_of("m/r2").unwrap(), ["tp2", "32k", "tp2-32k"]);
         assert_eq!(
             lib.list().unwrap(),
             [
@@ -1464,11 +1499,22 @@ mod tests {
                 "m/r1:tp2-32k",
                 "m/r1:trace",
                 "m/r2",
-                "m/r2:32k",
                 "m/r2:tp2",
-                "m/r2:tp2-32k",
-                "m/r2:trace"
+                "m/r2:32k",
+                "m/r2:tp2-32k"
             ]
+        );
+        // A child's `from` replaces its parent's: a note, not silence.
+        write(
+            "m/r3",
+            "extends = 'm/r1'\n[variant.tp2]\n[variant.32k]\n[variant.tp2-32k]\nfrom = ['32k']\n",
+        );
+        let p = lib.resolve("m/r3:tp2-32k").unwrap();
+        assert_eq!(p.composition, ["32k", "tp2-32k"]);
+        assert!(
+            p.notes.iter().any(|n| n.contains("leaves out [\"tp2\"]")),
+            "{:?}",
+            p.notes
         );
         // A pinned parent: extends = "<file>:<variant>" fixes the parent's variant.
         write("m/pin", "extends = 'm/r1:tp2'\n[variant.x.env]\nX = '1'\n");
@@ -1480,6 +1526,18 @@ mod tests {
             ["x"],
             "the pinned parent's variants are not its own"
         );
+        // [pd] and arch are compared too.
+        write(
+            "m/pdc",
+            "[variant.p1.pd.decode]\ncount = 1\n[variant.p2.pd.decode]\ncount = 2\n[variant.p12]\nfrom = ['p1', 'p2']\n",
+        );
+        let e = format!("{:#}", lib.resolve("m/pdc:p12").unwrap_err());
+        assert!(e.contains("set pd [pd] differently"), "{e}");
+        write(
+            "m/ac",
+            "[variant.a1]\narch = ['gfx950']\n[variant.a2]\narch = ['gfx942']\n[variant.a12]\nfrom = ['a1', 'a2']\n",
+        );
+        assert!(format!("{:#}", lib.resolve("m/ac:a12").unwrap_err()).contains("set arch arch differently"));
         // Conflicts between composed variants, unless the composing one settles it.
         write(
             "m/c",

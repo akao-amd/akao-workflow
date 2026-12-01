@@ -432,13 +432,15 @@ enable-mixed-chunk = false
 
 - **Inherited by name.**  `<child>:<v>` = `<parent>:<v>`, then the child's top level, then the
   child's own `[variant.<v>]`, file by file from the root.  So a recipe change written once in
-  the top level reaches every variant, and a later recipe declares a variant only to change it.
-  `oaka profile ls` lists each file's variants under it; `oaka profile show <p>:<v>` names what it
-  composes.
+  the top level reaches every variant.  A file serves only the variants it declares: to offer
+  `<child>:tp2` the child writes `[variant.tp2]`, empty when the parent's is right, so the file
+  says what it is.  `oaka profile ls` lists each file's variants under it; `oaka profile show
+  <p>:<v>` names what it composes.
 - **No conflicts.**  Variants composed by `from` must not set one key (env, flag, `tp`, `model`,
-  `engine`) to different values; oaka refuses that unless the composing variant sets the key
-  itself.  `from` absent means as the nearest parent file declares it; `from = []` composes
-  nothing.
+  `engine`, `arch`, `[pd]`) to different values; oaka refuses that unless the composing variant
+  sets the key itself.  `from` absent means as the nearest parent file declares it; `from = []`
+  composes nothing.  A child's `from` replaces its parent's; when it leaves out a part the parent
+  composed, `profile show` and `oaka check` say so (a note, not an error).
 - **Pinning.**  `extends = "<model>/<recipe>:<v>"` builds on that one variant of the parent; the
   parent's other variants are then not the child's.
 - **The old names still resolve.**  `<recipe>-<variant>` (one file per variant, before 12-01)

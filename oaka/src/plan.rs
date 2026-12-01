@@ -397,6 +397,7 @@ pub fn check_plan(dir: &Path, plan: Plan, lib: &Library, machine: &Machine) -> R
             );
         }
         let base = lib.resolve(&s.profile).with_context(|| at.clone())?;
+        warnings.extend(base.notes.iter().map(|n| format!("{at}: profile {}: {n}", base.name)));
         let mut effective = base.clone();
         effective
             .overlay(&s.env, &s.args)
