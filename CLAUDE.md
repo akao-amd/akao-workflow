@@ -20,6 +20,12 @@ the tools").
 | **Controller** | the console, where `akao` runs | brings up and briefs worker containers on remote boxes, hands artifacts between them | `$AKAO_REPO_ROOT/skills/controller/SKILL.md` |
 | **Worker** | a worker container `akao_<name>` | does the jobs — sorted requests from the controller, sometimes ad hoc from the user | `$AKAO_REPO_ROOT/skills/worker/SKILL.md` |
 
+A **local serving agent** on the personal Windows machine is a third place, not a third
+akao role: it reverse-tunnels a mailbox onto a named box so you can ask it for favours
+that Linux workstations cannot do (OneDrive is the usual example, not the only one).
+Its program and skill live in the journal's `nocopy/serve_remote_agent`. How you talk to
+it from here is below, "Asking the local agent", and `$AKAO_REPO_ROOT/utils/local_agent.py`.
+
 **Identify yourself from the signal you were given** — check in order, stop at the first match:
 
 1. The user told you directly — "you are a controller" / "you are a worker" (the former
@@ -45,6 +51,7 @@ files.
 /<year>/<work_week>/<container_name>/{repos,bin,misc}/              its checkouts, binaries, the rest
 /<year>/<work_week>/controller/<name>/<NNN>_<desc>.sh               a named controller's record
 /<year>/<work_week>/controller/<NNN>_<desc>.sh                      unnamed controllers' shared record
+/<year>/<work_week>/local/<NNN>_<desc>.sh                           personal-machine serving agent's record
 ```
 
 The directory holding an agent's numbered dirs is its **artifact root**. When
@@ -125,6 +132,33 @@ moment of use (`"$GH_TOKEN"`), and mask it in output you keep (`sed "s|$GH_TOKEN
 If it is not in the environment, ask the user; do not search the disk for one.  `.claude/`
 is git-ignored.
 
+## Asking the local agent
+
+A local agent on the personal Windows machine may be listening on this box at
+`127.0.0.1:<port>` (a reverse SSH tunnel the user started there: "connect to
+this nick, open port N"). Use it when you need something that
+machine can do and this box cannot. OneDrive / SharePoint is the example that
+comes up most; the ask can be anything, and a OneDrive ask may name several
+files and several destinations.
+
+The pipe does not interpret the sentence. You write ordinary language, attach
+the files, and wait for ok or fail.
+
+```
+export SRA_URL=http://127.0.0.1:<port>
+export SRA_TOKEN=<token the user gave with the port>
+python3 $AKAO_REPO_ROOT/utils/local_agent.py ping
+python3 $AKAO_REPO_ROOT/utils/local_agent.py ask \
+  --file ./REPORT.md --file ./summary.xlsx \
+  "put REPORT.md on the shared folder the GPU group uses this week, and the xlsx into the Q4 notes folder as well"
+```
+
+`--file` may be repeated. `--pull /path/on/the/box` (repeatable) sends a path
+hint; the local agent fetches it. `--no-wait` returns the job id. `ping` is
+the pipe check, not a favour. MCP: `python3 $AKAO_REPO_ROOT/utils/local_agent.py mcp`
+with the same env. If nothing answers on the port, say so; do not invent another
+route to Windows.
+
 ## Hand-off between agents
 
 A report file written into your task dir, its path passed along by the controller.
@@ -174,7 +208,8 @@ utils/                agent.sh (claude + codex via the AMD gateway), install_gh.
                       controller/Dockerfile (console image),
                       ssh (the PATH wrapper docker's ssh transport goes through; see Design notes)
                       deploy.sh (a new box: unused NVMe -> RAID0 at /mnt/raid, docker/containerd
-                      roots and models there; controller skill)
+                      roots and models there; controller skill),
+                      local_agent.py (ask the reverse-tunnelled local agent; "Asking the local agent")
 TEST.md               test layers: cargo test, real GPU smoke, environment doctors
 .state/               the console's akao state, git-ignored (Runtime state)
 .githooks/post-commit builds akao (release) and a static oaka into oaka/bin

@@ -300,6 +300,26 @@ It covers that scope only. (On this console's installs, a root `claude` refused
 `--dangerously-skip-permissions`; `--permission-mode dontAsk --allowedTools <list>` ran, and
 allows only what the list names: ww43, 140.)
 
+## Asking the local agent
+
+When a worker (or you) needs a favour the Linux box cannot do — writing the team's
+OneDrive is the usual example, not the only one — a local agent on the personal
+Windows machine may already be reverse-tunnelled onto that box at
+`127.0.0.1:<port>`. The user starts it there ("connect to m12-33, open port 5566,
+and provide your service"). You do not open that tunnel from the console.
+
+Tell the worker the port and token, or ask yourself:
+
+```
+python3 $AKAO_REPO_ROOT/utils/local_agent.py ask \
+  --file <path> --file <path> \
+  "<ordinary language: every file, every destination, or whatever else>"
+```
+
+`$AKAO_REPO_ROOT/CLAUDE.md`, "Asking the local agent", is the protocol. The
+ask is a sentence, not a single-folder upload. If the port does not answer,
+tell the user; they start the local service.
+
 ## The day's summary
 
 When the user closes a day or a sprint, write `<root>/NNN_summary_of_<MMDD>.md` (ww43 031,

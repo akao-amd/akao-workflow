@@ -382,6 +382,30 @@ later see what you did and rerun it without you? Keep names descriptive
   real improvements; never interrupt the task, and never correct them in replies unless
   asked.
 
+## Asking the local agent
+
+When you need something this box cannot do. OneDrive / SharePoint is the usual
+example (AMD IT blocks it here; the personal Windows machine can); the ask can
+be anything else that machine can do. A local agent may be listening on this
+box at `127.0.0.1:<port>` — the user or controller names the port and token.
+
+```
+export SRA_URL=http://127.0.0.1:<port>
+export SRA_TOKEN=<token>
+python3 $AKAO_REPO_ROOT/utils/local_agent.py ping
+python3 $AKAO_REPO_ROOT/utils/local_agent.py ask \
+  --file ./REPORT.md --file ./summary.xlsx \
+  "put REPORT.md on the shared folder the GPU group uses this week, and the xlsx into the Q4 notes folder as well"
+```
+
+The sentence is the request: several files, several destinations, a rename, a
+share link, mail, a browser check — say all of it. `--file` may be repeated.
+`--pull /abs/path` (repeatable) is a hint for the local agent to fetch that
+path; it does not upload by itself. Wait for `ok` or `fail`. If `ping` fails,
+stop and say the port is dead; do not try to reach Windows another way.
+
+`$AKAO_REPO_ROOT/CLAUDE.md`, "Asking the local agent".
+
 ## What not to turn into a tool
 
 Probes and per-task setup scripts are written for one task: the next task needs the same

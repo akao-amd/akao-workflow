@@ -277,6 +277,15 @@ akao rm h13-16 base1021_pd                                     # stop and remove
   below it). The console's tmux windows are left alone; their `docker exec` ends with the
   container, and tmux may retain a dead pane.
 
+## Asking a local agent on the personal machine
+
+A reverse-tunnelled mailbox may be listening on a box at `127.0.0.1:<port>`
+(started from Windows: "connect to HOST, open port N").
+Controllers and workers ask it with `$AKAO_REPO_ROOT/utils/local_agent.py`
+(`CLAUDE.md`, "Asking the local agent"). The program only carries the
+sentence and the files; the local agent does the favour (OneDrive is an
+example, not a built-in).
+
 ## Deploying a controller
 
 A controller is an agent (claude) that drives workers through akao: it runs `akao`, opens
