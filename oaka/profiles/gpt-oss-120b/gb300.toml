@@ -27,3 +27,113 @@ model = "/model/hub/models--openai--gpt-oss-120b/snapshots/b5c939de8f754692c1647
 
 [args]
 host = "0.0.0.0"
+
+# ---------------------------------------------------------------------------------------
+# sla-tp2-* and sla-tp2ep2-*: the GB300 reference recipe of the sync-gpt-oss tracker's snapshot GB300/1126_sla
+# (2026-11-26, image lmsysorg/sglang:0.5.23 = SGLang 297e54f, flashinfer 0.7.2, torch 2.14.1+cu130), its TP2
+# servers exactly, and the same plus expert parallelism 2 (controller new_tray brief 032, 2026-12-01: GB300
+# EP2TP2 numbers for the gpt-oss dashboard's TP2 rows, against MI450 TP2EP2).  Serve one per point:
+#   sla-tp2-32k / sla-tp2ep2-32k     32768/1024 c168
+#   sla-tp2-128k / sla-tp2ep2-128k   131072/1024 c44
+#   sla-tp2-1m / sla-tp2ep2-1m       1048576/256 c8
+# 1126_sla's recipe.md, the server line:
+#   CUDA_VISIBLE_DEVICES=$GPUS python3 -m sglang.launch_server --model-path openai/gpt-oss-120b --tp $TP \
+#     --attention-backend trtllm_mha --moe-runner-backend flashinfer_mxfp4 --kv-cache-dtype fp8_e4m3 \
+#     --mem-fraction-static 0.9 --disable-radix-cache \
+#     --swa-full-tokens-ratio $SWAR --cuda-graph-max-bs-decode $GBS --port $PORT
+#   (SWAR 0.4 / 0.2 / 0.1 for 32K / 128K / 1M; GBS the point's batch, TP2 168 / 44 / 8; 1M also
+#   SGLANG_ALLOW_OVERWRITE_LONGER_CONTEXT_LEN=1 and --context-length $((ISL+OSL+256)).)
+# gpt-oss-120b/gb300-trtllm (small/medium/large) carries the same flags for any TP; these pin TP2 and add
+# what each point needs, so one name is one 1126_sla server.  The model is gb300's (the same HF snapshot).
+# Benchmark (not a profile matter): python3 -m sglang.benchmark.one_batch_server --batch-size $GBS
+# --input-len $ISL --output-len $OSL against the server; the number is the server log's Decode batch
+# median at #running-req = GBS (1126_sla's method).
+# GSM8K (sgl-eval, thinking, 1319 q, seed 42) and the measured numbers: in the variants' comments below.
+
+# 1126_sla's fixed part, every point:
+[variant.sla]
+description = "gpt-oss-120b, GB300: 1126_sla's fixed flags (trtllm_mha, flashinfer_mxfp4, fp8 KV, mem 0.9, no radix)"
+[variant.sla.args]
+attention-backend = "trtllm_mha"      # 1126_sla: TensorRT-LLM MHA attention (sinks + sliding window on SM100/103)
+moe-runner-backend = "flashinfer_mxfp4"   # 1126_sla: FlashInfer trtllm-gen MXFP4 MoE (SM100/103 kernel)
+kv-cache-dtype = "fp8_e4m3"           # 1126_sla: fp8 KV (its 200q few-shot GSM8K 0.815 vs bf16 0.885)
+mem-fraction-static = 0.9             # 1126_sla
+disable-radix-cache = true            # 1126_sla: one-shot batches, no prefix reuse
+
+# 1126_sla's TP2 layout: both GPUs of a pair, pinned so that the name says TP2.
+[variant.tp2]
+description = "TP2 (1126_sla's tp2 layout)"
+tp = 2
+
+# Expert parallelism 2 over the two ranks of the TP2 server (MI450's TP2EP2 counterpart).  The MoE runner stays
+# 1126_sla's flashinfer_mxfp4: under EP its trtllm-gen kernel serves the rank's local experts
+# (local_expert_offset = ep_rank * experts/2, Mxfp4MoEMethod._apply_sm100_trtllm_gen at SGLang 297e54f), and
+# the a2a backend stays "none" (SGLang's default): tokens are already on both ranks (attention TP), the expert
+# outputs are summed by the TP all-reduce.
+# Why this setting (09-f3, 2026-12-01, gb300_t09 0001_gb300_ep2tp2; image lmsysorg/sglang:v0.5.23-cu130 = SGLang
+# 297e54f, flashinfer 0.7.2, torch 2.14.1+cu130): every EP option of the tree for gpt-oss MXFP4 on SM103, at
+# 32768/1024 c168 (ITL = 1000*168/ott, server Decode batch median; GSM8K sgl-eval thinking 1319 q seed 42):
+#   flashinfer_mxfp4, a2a none     16.41 ms, GSM8K 0.961   <- this variant
+#   marlin (W4A16), a2a none       24.38 ms, GSM8K 0.957
+#   flashinfer_mxfp4 + a2a flashinfer: refused (needs --attn-dp-size = --tp-size); with DP attention: refused
+#     (FlashInfer A2A takes flashinfer_cutlass/cutedsl/trtllm(_routed)/deep_gemm runners only)
+#   flashinfer_mxfp4 + a2a deepep: refused (no fused func for FLASHINFER_MXFP4 with deepep)
+#   a2a deepep_v2: refused (not validated for GptOssForCausalLM); a2a megamoe (w4a4 mxfp4): refused (hidden 3072 /
+#     intermediate 2880 not multiples of 512); triton_kernel: refused (ep_size == 1 only); deep_gemm (W4A8):
+#     crashes in the first MoE forward (per_token_group_quant_fp8: last dim not divisible by the group size)
+# Measured with sla-tp2ep2-* vs sla-tp2-* on the same GPU pair (2,3): 32k 16.22 vs 16.20 ms, 128k 17.78 vs
+# 18.02 / 17.90 ms, 1M 19.76 vs 19.69 ms (on GPUs 0,1 both layouts are 1-6 % slower: 16.41 / 18.49 / 20.86 vs
+# 16.39 / 18.34 / 20.84 ms); GSM8K 0.954-0.964 on every server (fp8 KV).  EP2 costs nothing measurable here.
+# The marlin line above is on GPUs 2,3, the flashinfer_mxfp4 line on GPUs 0,1 (16.22 ms on GPUs 2,3).
+[variant.ep2]
+description = "expert parallelism 2 (--ep-size 2), MoE a2a none"
+[variant.ep2.args]
+ep-size = 2
+
+[variant.32k]
+description = "1126_sla at 32768/1024 c168: swa-full-tokens-ratio 0.4, CUDA graphs to bs 168"
+[variant.32k.args]
+swa-full-tokens-ratio = 0.4           # 1126_sla: SWAR 0.4 at 32K
+cuda-graph-max-bs-decode = 168        # 1126_sla: GBS, TP2's 168
+
+[variant.128k]
+description = "1126_sla at 131072/1024 c44: swa-full-tokens-ratio 0.2, CUDA graphs to bs 44, context 132352"
+[variant.128k.env]
+SGLANG_ALLOW_OVERWRITE_LONGER_CONTEXT_LEN = "1"   # 131072+1024 > the model's 131072 (1126_sla names it for 1M only)
+[variant.128k.args]
+swa-full-tokens-ratio = 0.2           # 1126_sla: SWAR 0.2 at 128K
+cuda-graph-max-bs-decode = 44         # 1126_sla: GBS, TP2's 44
+context-length = 132352               # 1126_sla's ISL+OSL+256: the request (132096 tokens) exceeds 131072
+
+[variant.1m]
+description = "1126_sla at 1048576/256 c8: swa-full-tokens-ratio 0.1, CUDA graphs to bs 8, context 1049088"
+[variant.1m.env]
+SGLANG_ALLOW_OVERWRITE_LONGER_CONTEXT_LEN = "1"   # 1126_sla, 1M
+[variant.1m.args]
+swa-full-tokens-ratio = 0.1           # 1126_sla: SWAR 0.1 at 1M
+cuda-graph-max-bs-decode = 8          # 1126_sla: GBS, TP2's 8
+context-length = 1049088              # 1126_sla: ISL+OSL+256
+
+[variant.sla-tp2-32k]
+description = "gpt-oss-120b, GB300, 1126_sla TP2 at 32768/1024 c168"
+from = ["sla", "tp2", "32k"]
+
+[variant.sla-tp2-128k]
+description = "gpt-oss-120b, GB300, 1126_sla TP2 at 131072/1024 c44"
+from = ["sla", "tp2", "128k"]
+
+[variant.sla-tp2-1m]
+description = "gpt-oss-120b, GB300, 1126_sla TP2 at 1048576/256 c8"
+from = ["sla", "tp2", "1m"]
+
+[variant.sla-tp2ep2-32k]
+description = "gpt-oss-120b, GB300, 1126_sla TP2 + EP2 at 32768/1024 c168"
+from = ["sla", "tp2", "ep2", "32k"]
+
+[variant.sla-tp2ep2-128k]
+description = "gpt-oss-120b, GB300, 1126_sla TP2 + EP2 at 131072/1024 c44"
+from = ["sla", "tp2", "ep2", "128k"]
+
+[variant.sla-tp2ep2-1m]
+description = "gpt-oss-120b, GB300, 1126_sla TP2 + EP2 at 1048576/256 c8"
+from = ["sla", "tp2", "ep2", "1m"]
