@@ -161,6 +161,13 @@ Where the how lives: worker reference (commands, plan and profile fields)
   file, not part of the name.**  Recipes overlay one another (`extends`; `false` removes),
   and `profile save` writes a plan's tweaks as such an overlay.  Why: consolidating an
   experiment into a profile should be one command.
+- **A profile is a file; its variants live in it** (user, 12-01).  A recipe's layouts and their
+  customizations (`tp2`, shapes, trace, PD) are `[variant.<name>]` tables of the recipe's file,
+  served as `<recipe>:<name>`, composed with `from` and inherited by name through `extends`;
+  composed variants must not disagree on a key.  Why: one file per variant had grown to 99
+  gpt-oss files, each recipe's two-line delta copied into eight parallel files whose `extends`
+  chains ran past the recipe's own top level (a v3 1M file did not see v3's FP8 switches).  The
+  old `<recipe>-<variant>` names still resolve, so plans and briefs on the boxes keep working.
 - **Profiles are self-contained; provenance is prose, not a reference.**  `extends` is the
   only reference a profile may make, and it resolves inside the library.  Evidence and
   history are `#` comments in the file.  Why: the library is delivered to boxes without

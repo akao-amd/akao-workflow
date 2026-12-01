@@ -230,8 +230,8 @@ in the profile's provenance.
      string (`compilation-config = '{"a": {"b": X}}'`);
    - what the script computes per point (e.g. `--max-model-len` by ISL, EP on when ep > 1)
      and an srt recipe's `override_*` / `zip_override_*` blocks are **per-point server
-     settings**: one child profile per distinct setting (`<model>/infx-<entry>-<variant>`,
-     `extends` the base), each measured with its own plan — never a list into one flag;
+     settings**: one `[variant.<v>]` per distinct setting in the entry's profile file
+     (`<model>/infx-<entry>:<v>`), each measured with its own plan — never a list into one flag;
    - the model, tp and port flags belong to the plan (oaka rejects them in a profile).
 3. **Prove it small**: a plan with one fixed-seq point (lowest concurrency of the smallest
    ISL/OSL), plus gsm8k as the accuracy gate where sgl-eval is installed.

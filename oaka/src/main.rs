@@ -396,22 +396,30 @@ fn profile_cmd(dir: &Path, lib: &Library, cmd: ProfileCmd) -> Result<()> {
                 arch.as_deref().unwrap_or("no single GPU arch"),
                 runtime_text(arch.as_deref(), rocm.as_deref())
             );
-            for name in lib.list()? {
-                let p = match lib.resolve(&name) {
-                    Ok(p) => p,
-                    Err(e) => {
-                        println!("x{name:<48} BROKEN: {e:#}");
-                        continue;
-                    }
-                };
-                let archs = targets_text(&p.arch);
-                let fits = p.fits(arch.as_deref(), rocm.as_deref());
-                println!(
-                    "{}{name:<48} {:<7}{archs:<16} {}",
-                    if fits { " " } else { "!" },
-                    p.engine.as_str(),
-                    p.description.as_deref().unwrap_or("")
-                );
+            for file in lib.list_files()? {
+                let variants = lib.variants_of(&file).unwrap_or_default();
+                let names = std::iter::once(file.clone()).chain(variants.iter().map(|v| format!("{file}:{v}")));
+                for name in names {
+                    let shown = match name.split_once(':') {
+                        Some((_, v)) => format!("  :{v}"),
+                        None => name.clone(),
+                    };
+                    let p = match lib.resolve(&name) {
+                        Ok(p) => p,
+                        Err(e) => {
+                            println!("x{shown:<48} BROKEN: {e:#}");
+                            continue;
+                        }
+                    };
+                    let archs = targets_text(&p.arch);
+                    let fits = p.fits(arch.as_deref(), rocm.as_deref());
+                    println!(
+                        "{}{shown:<48} {:<7}{archs:<16} {}",
+                        if fits { " " } else { "!" },
+                        p.engine.as_str(),
+                        p.description.as_deref().unwrap_or("")
+                    );
+                }
             }
         }
         ProfileCmd::Show { name } => show(lib, &name)?,
@@ -472,16 +480,31 @@ fn profile_cmd(dir: &Path, lib: &Library, cmd: ProfileCmd) -> Result<()> {
 
 fn show(lib: &Library, name: &str) -> Result<()> {
     let p = lib.resolve(name)?;
-    let mut chain = vec![name.to_string()];
+    let (file, _) = lib.find(name)?;
+    let mut chain = vec![file.clone()];
     while let Some(parent) = lib.load_file(chain.last().unwrap())?.extends {
         chain.push(parent);
     }
-    println!("# {name}  ({})", lib.profile_path(name).display());
+    println!("# {}  ({})", p.name, lib.profile_path(&file).display());
+    if p.name != profile::canonical(name)? {
+        println!("# (asked for as {name})");
+    }
     if let Some(d) = &p.description {
         println!("# {d}");
     }
     if chain.len() > 1 {
         println!("# chain: {}", chain.join(" <- "));
+    }
+    if p.composition.len() > 1 {
+        println!(
+            "# variant {}: applies {} at each level",
+            p.variant.as_deref().unwrap_or(""),
+            p.composition.join(" + ")
+        );
+    }
+    let variants = lib.variants_of(&file)?;
+    if p.variant.is_none() && !variants.is_empty() {
+        println!("# variants: {}", variants.join(" "));
     }
     println!("# arch: {}", targets_text(&p.arch));
     for (k, v) in &p.env {

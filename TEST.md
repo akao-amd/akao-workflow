@@ -10,7 +10,7 @@ must provide (paths, env vars, tools) or after setting one up.
 cargo fmt && cargo clippy --all-targets -- -D warnings && cargo test
 ```
 
-- Unit tests sit in each module: profile overlays and `extends`, plan validation messages,
+- Unit tests sit in each module: profile overlays, `extends` and variants (composition, conflicts, old names), plan validation messages,
   compile output (`bash -n` on every script), draft, akao's TSV/config/argv builders.
 - `oaka/tests/run_all.rs` runs the real `oaka` binary and the bash it compiles against
   stand-ins for sglang (PYTHONPATH), InferenceX (`OAKA_INFX`) and sgl-eval (PATH); GPUs are

@@ -245,7 +245,7 @@ oaka/
   src/
     main.rs           CLI: draft [--suite], check, compile, run, profile ls|show|save|diff, suite ls|show
     sys.rs            work year, artifact root, GPU archs (KFD topology; nvidia-smi: sm_*), free ports, q()
-    profile.rs        Library ($OAKA_LIB, $AKAO_REPO_ROOT/oaka, legacy /<year>/oaka), profiles,
+    profile.rs        Library ($OAKA_LIB, $AKAO_REPO_ROOT/oaka, legacy /<year>/oaka), profiles and their variants,
                       extends, overlays, Engine
     plan.rs           plan.toml schema + validation (check), plan.lock.toml
     stack.rs          the library's stacks.toml: swappable packages, recipes, clean paths
@@ -528,6 +528,11 @@ reference is `oaka/README.md`.  The invariants that code changes must keep:
   `oaka/tests/run_all.rs` answers 503 until its servers listen.
 - **Overlays**: `[env]`/`[args]` in a child profile or a plan overlay the parent, in order;
   `false` removes an inherited entry.  `profile save` writes exactly that delta.
+- **A profile is a file with its variants** (`[variant.<name>]`, served as `<recipe>:<name>`,
+  `Library::resolve`): per file from the root, the top level then the tables of the variants the
+  asked one composes (`from`); variants are inherited by name; composed variants may not set a key
+  differently (`check_conflicts`).  `Library::find` keeps the old `<recipe>-<variant>` names
+  resolving; keep it so (plans and briefs on boxes name profiles that way).
 - **Library files are self-contained**: a profile may reference only another profile
   (`extends`), never a path outside the library; provenance is `#` comments.  The library
   reaches boxes without the console's `ww*`, so any other reference dangles there.

@@ -319,21 +319,22 @@ max-running-requests = false
 name = "tp1x2"                   # the plan's directory; its servers are tp1x2_0, tp1x2_1 (one: tp1x2)
 servers = [[0], [1]]             # one entry per server: positions in --gpus
 lockstep = true                  # measure them together (their fixed-seq clients in lockstep)
-# profile_suffix = "-tp2"        # serve <profile><suffix>: the recipe's variant for this layout
+# variant = "tp2"                # serve <profile>:tp2, the recipe's [variant.tp2] for this layout
 # points = [[32768, 1024, 97]]   # this layout's own exact points, replacing the suite's (a TP1
                                  # server that cannot hold the suite's concurrency in its KV cache)
 ```
 
-A layout whose servers need another recipe than the measured one (TP2's all-reduce setting, PD's
-`[pd]` table) names it by suffix: the library must have `<profile><suffix>`, and the draft fails,
-naming it, when it does not.  `--port N` pins the servers' ports from N up (every layout reuses
+A layout whose servers need another variant of the measured recipe (TP2's all-reduce setting, a
+shape's context length, PD's `[pd]` table) names it: `variant = "tp2"` serves `<profile>:tp2`, and
+the draft fails, naming the table to add, when the profile has none.  (`profile_suffix = "-tp2"`,
+its old spelling, still works.)  `--port N` pins the servers' ports from N up (every layout reuses
 them; PD bootstrap ports are still picked); pin them when other workers share the box's network.
 
 | suite | layouts (on `--gpus 2k,2k+1`) | points |
 |---|---|---|
-| `mi45x-dpx-standard` | `tp1` (first partition, sibling idle), `tp1x2` (TP1 on each, in lockstep), `tp2` (`<profile>-tp2`) | 1024/1024, 8192/1024, 70000/300 x conc 4, 8, 16, 32, 64; gsm8k 0.93 |
-| `mi45x-dpx-extra` | the standard's, + `pd1p1d` (TP1 prefill + TP1 decode, router; `<profile>-pd1p1d`) | the same |
-| `mi45x-dpx-ep` | the standard's, + `tp2ep2` (TP2 with `--ep-size 2`; `<profile>-tp2ep2`) | the same |
+| `mi45x-dpx-standard` | `tp1` (first partition, sibling idle), `tp1x2` (TP1 on each, in lockstep), `tp2` (`<profile>:tp2`) | 1024/1024, 8192/1024, 70000/300 x conc 4, 8, 16, 32, 64; gsm8k 0.93 |
+| `mi45x-dpx-extra` | the standard's, + `pd1p1d` (TP1 prefill + TP1 decode, router; `<profile>:pd1p1d`) | the same |
+| `mi45x-dpx-ep` | the standard's, + `tp2ep2` (TP2 with `--ep-size 2`; `<profile>:tp2ep2`) | the same |
 | `trace-1101` | `tp1` (one GPU; on a DPX box give it `2k` and leave `2k+1` idle) | traces (`client = "trace"`) of 1024/1024 c64, 8192/1024 c64, 70000/300 c4; gsm8k 0.93 |
 
 ## Profiles (`profiles/<model>/<recipe>.toml`)
@@ -343,8 +344,9 @@ converted into it); change recipes here, through `oaka profile save` or by hand.
 tracked in git: a saved or edited profile is a change in your clone, kept by committing it
 (how a worker's commit reaches the console: `$AKAO_REPO_ROOT/CLAUDE.md`, "Fixing the tools").
 
-Named `<model>/<recipe>`; `<model>` alone means `<model>/base`.  A recipe imported from an
-InferenceX entry by a mirror worker is `<model>/infx-<entry>[-<variant>]`.  `<model>` is the model
+Named `<model>/<recipe>`; `<model>` alone means `<model>/base`; a variant of it (below) is
+`<model>/<recipe>:<variant>`.  A recipe imported from an InferenceX entry by a mirror worker is
+`<model>/infx-<entry>`, its per-point settings variants of it.  `<model>` is the model
 family as you call it (`gpt-oss-120b`), and the `model` field holds the actual path.
 
 **A profile is self-contained.**  The library travels to every worker without the console's
@@ -396,8 +398,55 @@ their long form: ATOM's `--kv_cache_dtype fp8` as `kv_cache_dtype = "fp8"`, vllm
 `compilation-config = '{"pass_config": {"fuse_rope_kvcache": true}}'`.  Clients speak the
 OpenAI API and do not care which engine serves.  `stacks.toml` has recipes for SGLang, AITER
 and Triton only.
-`profile save` writes a server's plan overrides as a new profile that `extends` the one
-it started from, with `arch` copied unless `--arch` (`gfx950`, or `gfx950:10.1` with a ROCm
+**A profile is a file: its variants are in it.**  One recipe, one file.  Its top level is the
+default variant; `[variant.<name>]` tables are its layouts and their customizations (`tp2`, a
+shape such as `32k`, `tp2-32k`, `trace`, a PD layout), each an overlay on the top level like a
+child profile, served as `<model>/<recipe>:<name>`:
+
+```toml
+description = "gpt-oss-120b base1130_v3 (TP1): ..."
+arch = ["gfx1250"]
+extends = "gpt-oss-120b/base1130_v1"   # variants are inherited by name (below)
+[env]
+SGLANG_32K_DENSE_FP8 = "1"
+
+[variant.tp2]
+description = "TP2: both partitions of one DPX GPU"
+[variant.tp2.args]
+disable-custom-all-reduce = false
+
+[variant.32k]
+[variant.32k.env]
+SGLANG_AITER_HONOR_EXPLICIT_MEM_FRACTION = "1"
+
+[variant.tp2-32k]
+from = ["tp2", "32k"]          # compose: those first, in order, then this table
+[variant.tp2-32k.args]
+max-running-requests = 192     # what only TP2 at 32k needs
+
+[variant.trace]
+arch = []                      # optional: replaces the file's arch for this variant
+[variant.trace.args]
+enable-mixed-chunk = false
+```
+
+- **Inherited by name.**  `<child>:<v>` = `<parent>:<v>`, then the child's top level, then the
+  child's own `[variant.<v>]`, file by file from the root.  So a recipe change written once in
+  the top level reaches every variant, and a later recipe declares a variant only to change it.
+  `oaka profile ls` lists each file's variants under it; `oaka profile show <p>:<v>` names what it
+  composes.
+- **No conflicts.**  Variants composed by `from` must not set one key (env, flag, `tp`, `model`,
+  `engine`) to different values; oaka refuses that unless the composing variant sets the key
+  itself.  `from` absent means as the nearest parent file declares it; `from = []` composes
+  nothing.
+- **Pinning.**  `extends = "<model>/<recipe>:<v>"` builds on that one variant of the parent; the
+  parent's other variants are then not the child's.
+- **The old names still resolve.**  `<recipe>-<variant>` (one file per variant, before 12-01)
+  means `<recipe>:<variant>` when no file of that name exists, so old plans, briefs and recipes keep
+  working; new names are written with `:`.
+
+`profile save` writes a server's plan overrides as a new profile (a file) that `extends` the one
+it started from (a variant included: `extends = "<recipe>:<v>"`), with `arch` copied unless `--arch` (`gfx950`, or `gfx950:10.1` with a ROCm
 version), and a dated history comment naming the task; add the evidence to it by hand.
 
 **Prefill-decode disaggregation** (`[pd]`).  A profile with a `[pd]` table makes its plan

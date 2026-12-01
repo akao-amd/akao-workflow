@@ -93,8 +93,11 @@ pub struct Layout {
     /// Measure the servers at the same time (their fixed-seq clients in lockstep).
     #[serde(default)]
     pub lockstep: bool,
-    /// Serve `<profile><suffix>` instead of the profile, e.g. "-pd1p1d" for its prefill-decode
-    /// variant; the draft fails, naming it, when the library has none.
+    /// Serve the profile's variant `<profile>:<variant>` (its `[variant.<name>]`), e.g. "tp2-32k"
+    /// or "pd1p1d"; the draft fails, naming it, when the profile has none.
+    pub variant: Option<String>,
+    /// The old spelling of `variant`: serve `<profile><suffix>`, e.g. "-pd1p1d", a separate file
+    /// or (the profile-is-a-file library) the variant after the dash.
     pub profile_suffix: Option<String>,
     /// Exact `[isl, osl, conc]` points for this layout only, replacing the suite's points or
     /// matrix: where the layout cannot hold the suite's concurrency (a TP1 server's KV cache).
@@ -296,6 +299,12 @@ impl Suite {
             if !valid_server_name(&l.name) {
                 bail!("{at}: layout name {:?}: letters, digits, '-' and '_' only", l.name);
             }
+            if l.variant.is_some() && l.profile_suffix.is_some() {
+                bail!(
+                    "{at}, layout {}: variant or profile_suffix (its old spelling), not both",
+                    l.name
+                );
+            }
             if l.servers.is_empty() || l.servers.iter().any(|g| g.is_empty()) {
                 bail!("{at}, layout {}: every server needs at least one GPU position", l.name);
             }
@@ -414,10 +423,11 @@ impl Suite {
                         format!(", its own points {}", p.join(", "))
                     })
                     .unwrap_or_default(),
-                l.profile_suffix
-                    .as_ref()
-                    .map(|s| format!(", profile <profile>{s}"))
-                    .unwrap_or_default(),
+                match (&l.variant, &l.profile_suffix) {
+                    (Some(v), _) => format!(", profile <profile>:{v}"),
+                    (None, Some(s)) => format!(", profile <profile>{s}"),
+                    (None, None) => String::new(),
+                },
                 l.description.as_ref().map(|d| format!(": {d}")).unwrap_or_default()
             );
         }
@@ -510,15 +520,27 @@ pub fn render(lib: &Library, suite: &Suite, o: &DraftOptions) -> Result<Vec<(Str
     let stacks = stack::load(lib)?;
     let mut plans = Vec::new();
     for l in &suite.layouts {
-        let profile = format!("{base_profile}{}", l.profile_suffix.as_deref().unwrap_or(""));
-        if !lib.profile_path(&profile).exists() {
+        let asked = match (&l.variant, &l.profile_suffix) {
+            (Some(v), _) => format!(
+                "{}:{v}",
+                base_profile.split_once(':').map_or(base_profile.as_str(), |(f, _)| f)
+            ),
+            (None, Some(s)) => format!("{base_profile}{s}"),
+            (None, None) => base_profile.clone(),
+        };
+        if !lib.exists(&asked) {
             bail!(
-                "{at}, layout {}: needs profile {profile} ({}); write it, extending {}",
+                "{at}, layout {}: needs profile {asked} ({}); add [variant.{}] to {}",
                 l.name,
                 l.description.as_deref().unwrap_or("its variant of the profile"),
-                base_profile
+                l.variant
+                    .clone()
+                    .or_else(|| l.profile_suffix.as_ref().map(|s| s.trim_start_matches('-').to_string()))
+                    .unwrap_or_default(),
+                lib.profile_path(&base_profile).display()
             );
         }
+        let profile = lib.canonical_name(&asked)?;
         let p = lib.resolve(&profile)?;
         let names: Vec<String> = if l.servers.len() == 1 {
             vec![l.name.clone()]
@@ -787,6 +809,62 @@ mod tests {
         )
         .unwrap();
         assert!(format!("{:#}", lib.suite("bad").err().unwrap()).contains("GPU position 2"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_layout_serves_a_variant_of_the_profile() {
+        let (root, lib) = lib();
+        fs::write(
+            lib.profile_path("m/v"),
+            "model = '/model/m'\n[variant.tp2.args]\nep-size = 2\n[variant.pd]\ntp = 1\n[variant.pd.pd]\n",
+        )
+        .unwrap();
+        fs::write(
+            lib.suite_path("var"),
+            "description = 'var'\ngpus = 2\nisl_osl = [[1024, 1024]]\nconc = [4]\n\
+             [[layout]]\nname = 'tp2'\nservers = [[0, 1]]\nvariant = 'tp2'\n\
+             [[layout]]\nname = 'pd'\nservers = [[0, 1]]\nprofile_suffix = '-pd'\n",
+        )
+        .unwrap();
+        let s = lib.suite("var").unwrap();
+        assert!(s.text().contains("profile <profile>:tp2"), "{}", s.text());
+        let stacks: Vec<String> = vec![];
+        let o = DraftOptions {
+            dir: std::path::Path::new("/2026/ww44/w/0010_var"),
+            profile: "m/v",
+            gpus: &[0, 1],
+            stacks: &stacks,
+            thinking: false,
+            port: None,
+            machine: &plan::Machine::default(),
+        };
+        let plans = render(&lib, &s, &o).unwrap();
+        assert!(plans[0].1.contains("profile = \"m/v:tp2\""), "{}", plans[0].1);
+        // The old suffix spelling finds the variant too, written the new way.
+        assert!(plans[1].1.contains("profile = \"m/v:pd\""), "{}", plans[1].1);
+        for (layout, text) in &plans {
+            let c = plan::check_plan(&root, toml::from_str(text).unwrap(), &lib, &plan::Machine::default())
+                .unwrap_or_else(|e| panic!("{layout}: {e:#}\n{text}"));
+            assert_eq!(c.servers.len(), 1);
+        }
+        let o = DraftOptions { profile: "m/r", ..o };
+        let e = format!("{:#}", render(&lib, &s, &o).unwrap_err());
+        assert!(
+            e.contains("needs profile m/r:tp2") && e.contains("add [variant.tp2]"),
+            "{e}"
+        );
+        fs::write(
+            lib.suite_path("both"),
+            "description = 'b'\ngpus = 1\nisl_osl = [[1, 1]]\nconc = [1]\n\
+             [[layout]]\nname = 'x'\nservers = [[0]]\nvariant = 'tp2'\nprofile_suffix = '-tp2'\n",
+        )
+        .unwrap();
+        let e = format!("{:#}", lib.suite("both").unwrap_err());
+        assert!(
+            e.contains("variant or profile_suffix (its old spelling), not both"),
+            "{e}"
+        );
         fs::remove_dir_all(root).unwrap();
     }
 
