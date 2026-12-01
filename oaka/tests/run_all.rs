@@ -2138,10 +2138,12 @@ fn trace_client_captures_the_plans_decode_steps() {
     let _servers = servers_shared();
     let sb = Sandbox::new("trace20");
     let (a, _) = server_of("a", "m/base", 0, "");
-    let plan = format!("{a}{}decode_steps = 20\n", trace_client("[[64, 40]]", "[4]"));
+    // osl 80, not 40: the same timing margin as trace_client_takes_decode_traces_only (c45058c): at osl 40 the
+    // 50-85% window holds one 20-step admission-free stretch with ~5 steps to spare after the re-arm.
+    let plan = format!("{a}{}decode_steps = 20\n", trace_client("[[64, 80]]", "[4]"));
     let (code, out) = sb.run(&plan, &[("FAKE_STEP_S", "0.01")]);
     assert_eq!(code, 0, "{out}");
-    let point = sb.work().join("results/01_trace_a/a_isl64_osl40_c4");
+    let point = sb.work().join("results/01_trace_a/a_isl64_osl80_c4");
     let state: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(point.join("state.json")).unwrap()).unwrap();
     let clean: Vec<&serde_json::Value> = state["captures"]
