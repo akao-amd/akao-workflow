@@ -5,7 +5,7 @@
 #           ISL/OSL pairs, concurrencies and GSM8K gate as the standard layouts.
 #
 # It serves <profile>:tp2ep2: the recipe's TP2 variant with ep-size 2 (gpt-oss-120b/base1028:tp2ep2
-# is one).  The draft fails, naming it, when the library has none.
+# is one).  The draft fails, naming it, when the recipe's file has no [variant.tp2ep2].
 
 description = "MI45x DPX EP: the standard suite + TP2 with expert parallelism 2 on the two partitions"
 extends = "mi45x-dpx-standard"

@@ -34,7 +34,7 @@
 # B/avg(A): 1024/1024 c64 1.197 (6064.1 -> 7259.7 tok/s), 8192/1024 c64 1.225 (3187.3 -> 3900.4),
 # 70000/300 c4 1.375 (97.6 -> 134.2).  At 70k the mean TTFT did not fall (3584 / 3755 / 3975 ms);
 # the TPOT did (27.75 -> 15.71 ms).
-# GSM8K strict 1319, thinking, after a fixed-seq load: TP1 0.9621.  TP2 is in perf1101-tp2.toml.
+# GSM8K strict 1319, thinking, after a fixed-seq load: TP1 0.9621.  TP2 is in perf1101.toml [variant.tp2].
 # This arm's mi45x-dpx-standard round finished 18:15-21:32; the cross-arm table was not compiled
 # (the box rebooted with the results still on e21-13).  Quote the idle brackets above.
 
@@ -48,7 +48,7 @@ SGLANG_GFX1250_W4A8_BYPASS_TOPK = "1"
 AITER_GFX1250_UA3D_NHD_CFG = '{"waves_per_eu":2,"SEGMENTS_PER_CU":16,"num_stages":3,"MIN_SEGMENTS":4}'
 
 # gpt-oss-120b/perf1101 for traces (TP1): enable-mixed-chunk off, so prefill steps are EXTEND (oaka's trace client
-# captures only EXTEND steps as prefill; read base1028-trace.toml for the reasoning).  chunked-prefill-size 16384 is
+# captures only EXTEND steps as prefill; read base1028.toml [variant.trace] for the reasoning).  chunked-prefill-size 16384 is
 # perf1101's own (via base1028).
 # Used as plan overlays first in trace_e21/0001 (e21-13, 11-06): perf1101's trees rebased onto image
 # rocm/sgl-dev:v0.5.23-rocm101-mi45x-20261105 (Triton and AITER trees identical to perf1101's; SGLang's four perf1101

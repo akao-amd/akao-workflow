@@ -42,7 +42,7 @@
 # The sweep of this recipe is a suite: `oaka draft --suite mi45x-dpx-standard (or -extra)
 # --profile gpt-oss-120b/best_known_1026 --gpus 4,5 --thinking --stack aiter@<AITER commit>
 # --stack sglang@<SGLang commit>` (commits as above); its TP2 and PD layouts serve
-# best_known_1026-tp2 and best_known_1026-pd1p1d.
+# its [variant.tp2] and [variant.pd1p1d] below.
 #
 # ON ANY OTHER IMAGE these commits are not the image's base: the worker carries the enhancements
 # over itself -- rebase the patch commits (all but the AITER image-edit commit, which belongs to

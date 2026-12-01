@@ -32,7 +32,7 @@
 #           base1111's 12df99014, 6c83e0207, 474ff6649, 7a2911531, fca881abe: the same register-store code, config
 #           rows and op tests; its G axis is in stock's config schema); #7289 a97f50d267 (with #7288); #7155
 #           db59c6cfe (the same diff as base1111's 9d3deba75; stock's gfx1250 custom all-reduce has grown since, which
-#           matters at TP2 only: base1126-tp2.toml).
+#           matters at TP2 only: base1126.toml [variant.tp2]).
 #           Dropped, closed upstream: #7747 (fp8 P scaling; user, 11-26; base1111 = A still carries it).
 #   SGLang  [stack.sglang]   commit b26b5d0fec  stock 173f27ff8f; the image's edits (d11ac89628); the profiler v2
 #           device sync (no PR, clean); the 6003 q modes (no PR, ported: stock's unified extend re-initialized
@@ -60,7 +60,7 @@ extends = "gpt-oss-120b/base1111"
 [env]
 AITER_GFX1250_UA3D_NHD_CFG = false
 
-# gpt-oss-120b/base1126 for decode traces (TP1): base1111-trace's change on base1126 (read base1111-trace.toml for
+# gpt-oss-120b/base1126 for decode traces (TP1): base1111-trace's change on base1126 (read base1111.toml [variant.trace] for
 # why): enable-mixed-chunk off, so a newly admitted prompt's prefill is its own EXTEND step and decode captures stay
 # clean.  Made 2026-11-26 for meta1124-mi450-trace on base1126, not yet run.  The profiler sync base1111 needed for
 # TP2 traces is on base1126's SGLang branch too (base1126.toml).
@@ -125,7 +125,7 @@ context-length = 1052672
 json-model-override-args = '{"max_position_embeddings":1052672,"rope_scaling":{"rope_type":"yarn","factor":257.0,"original_max_position_embeddings":4096,"beta_fast":32.0,"beta_slow":1.0,"truncate":false}}'
 
 # gpt-oss-120b/base1126 at TP2: both partitions of one DPX GPU.  The TP2 layout of base1126 (TP1 recipe: read
-# base1126.toml first, then base1111-tp2.toml).  Extends gpt-oss-120b/base1111-tp2 with base1126's deltas, which are
+# base1126.toml first, then base1111.toml [variant.tp2]).  Extends gpt-oss-120b/base1111-tp2 with base1126's deltas, which are
 # the same as at TP1:
 #   AITER_GFX1250_UA3D_NHD_CFG dropped: the TP2 chain sets it too (from perf1101); no reader in stock AITER or in
 #       #7743, which ships the same values as its default for D<=64 decode.
@@ -147,7 +147,7 @@ json-model-override-args = '{"max_position_embeddings":1052672,"rope_scaling":{"
 description = "gpt-oss-120b base1126 at TP2 (both partitions of one DPX GPU): base1111-tp2's recipe on base1126 trees; not measured"
 
 # gpt-oss-120b/base1126-tp2 for decode traces: base1111-tp2-trace's changes on base1126-tp2 (read
-# base1111-tp2-trace.toml for why): enable-mixed-chunk off, and the prefill CUDA graph disabled (the breakable one
+# base1111.toml [variant.tp2-trace] for why): enable-mixed-chunk off, and the prefill CUDA graph disabled (the breakable one
 # hung TP2 servers under the profiler on base1111's trees).  Made 2026-11-26 for meta1124-mi450-trace on base1126,
 # not yet run; base1126-tp2 itself is not yet measured either.
 [variant.tp2-trace]

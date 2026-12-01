@@ -20,7 +20,7 @@
 # writes tp1/, tp1x2/, tp2/ plan.toml under the task dir; run them one after another.
 # TP2 serves <profile>:tp2, the recipe's TP2 variant (tp = 2 and what TP2 needs: on these boxes
 # --disable-custom-all-reduce, as AiterCustomAllreduce hung TP2 across a GPU's partitions in DPX,
-# ROCm 10.0.0).  The draft fails, naming it, when the library has none: write it once per recipe.
+# ROCm 10.0.0).  The draft fails, naming it, when the recipe has none: add [variant.tp2] to its file.
 
 description = "MI45x DPX standard: TP1, TP1x2 (both partitions at once), TP2 on one physical GPU; 1k/1k 8k/1k 70k/300 x conc 4-64; GSM8K gate"
 arch = ["gfx1250"]
