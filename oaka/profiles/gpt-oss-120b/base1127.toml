@@ -36,10 +36,13 @@ description = "gpt-oss-120b/base1126-1m (per-shape settings) on stack base1127 +
 description = "gpt-oss-120b base1127 at TP2: base1126-tp2 + the 11-27 decode changes"
 
 [variant.tp2-32k]
+from = ["tp2", "32k"]
 description = "gpt-oss-120b/base1126-tp2-32k (per-shape settings) on stack base1127 + the 11-27 decode changes"
 
 [variant.tp2-128k]
+from = ["tp2", "128k"]
 description = "gpt-oss-120b/base1126-tp2-128k (per-shape settings) on stack base1127 + the 11-27 decode changes"
 
 [variant.tp2-1m]
+from = ["tp2", "1m"]
 description = "gpt-oss-120b/base1126-tp2-1m (per-shape settings) on stack base1127 + the 11-27 decode changes"

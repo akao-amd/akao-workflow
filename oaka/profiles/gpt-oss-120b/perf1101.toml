@@ -85,9 +85,8 @@ description = "gpt-oss-120b perf1101 at TP2 (both partitions of one DPX GPU), RC
 # 8192/1024 3310-3347 tok/s over 4 servers, against 4665-4673 and 3324-3326 with the graph on (fixed-seq, no
 # profiler).  GSM8K strict 1319, thinking, on the option-1 server: 0.9583.
 [variant.tp2-trace]
+from = ["tp2", "trace"]
 description = "gpt-oss-120b/perf1101-tp2 for traces: enable-mixed-chunk off, prefill CUDA graph disabled (breakable hangs under the profiler at TP2)"
-from = ["tp2"]
 arch = []
 [variant.tp2-trace.args]
-enable-mixed-chunk = false
 cuda-graph-backend-prefill = "disabled"

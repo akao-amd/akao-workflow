@@ -24,10 +24,13 @@ description = "gpt-oss-120b base1130_v2-1m : base1130_v1-1m + the overnight exac
 description = "gpt-oss-120b base1130_v2-tp2 : base1130_v1-tp2 + the overnight exact MoE wins"
 
 [variant.tp2-32k]
+from = ["tp2", "32k"]
 description = "gpt-oss-120b base1130_v2-tp2-32k : base1130_v1-tp2-32k + the overnight exact MoE wins"
 
 [variant.tp2-128k]
+from = ["tp2", "128k"]
 description = "gpt-oss-120b base1130_v2-tp2-128k : base1130_v1-tp2-128k + the overnight exact MoE wins"
 
 [variant.tp2-1m]
+from = ["tp2", "1m"]
 description = "gpt-oss-120b base1130_v2-tp2-1m : base1130_v1-tp2-1m + the overnight exact MoE wins"

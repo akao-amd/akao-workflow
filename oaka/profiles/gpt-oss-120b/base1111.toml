@@ -107,11 +107,10 @@ disable-custom-all-reduce = false
 # Decode-only traces (prefill_steps = 0) arm no prefill capture, but prefill is not measured here, so the graph is
 # dropped rather than risked.  Made 2026-11-26 for meta1124-mi450-trace, not yet run.
 [variant.tp2-trace]
+from = ["tp2", "trace"]
 description = "gpt-oss-120b/base1111-tp2 for traces: enable-mixed-chunk off, prefill CUDA graph disabled"
-from = ["tp2"]
 arch = []
 [variant.tp2-trace.args]
-enable-mixed-chunk = false
 cuda-graph-backend-prefill = "disabled"
 
 # gpt-oss-120b/base1111-tp2 with expert parallelism 2: attention at TP2 across both partitions of one DPX GPU, the

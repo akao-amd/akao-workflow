@@ -39,10 +39,13 @@ description = "gpt-oss-120b base1130_v1-1m (TP1): base1128-1m's server on the ba
 description = "gpt-oss-120b base1130_v1-tp2 (TP2): base1128-tp2's server on the base1130_v1 trees, no experiment switches"
 
 [variant.tp2-32k]
+from = ["tp2", "32k"]
 description = "gpt-oss-120b base1130_v1-tp2-32k (TP2): base1128-tp2-32k's server on the base1130_v1 trees, no experiment switches"
 
 [variant.tp2-128k]
+from = ["tp2", "128k"]
 description = "gpt-oss-120b base1130_v1-tp2-128k (TP2): base1128-tp2-128k's server on the base1130_v1 trees, no experiment switches"
 
 [variant.tp2-1m]
+from = ["tp2", "1m"]
 description = "gpt-oss-120b base1130_v1-tp2-1m (TP2): base1128-tp2-1m's server on the base1130_v1 trees, no experiment switches"

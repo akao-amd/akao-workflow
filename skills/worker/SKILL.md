@@ -91,8 +91,11 @@ read an A-B-A, the bisect journey). The rules that are yours to keep:
 - **A named sweep is a suite** (`oaka suite ls`): "the MI45x DPX standard (full sweep)" or
   "extra" of a recipe is `oaka draft --suite mi45x-dpx-standard --profile <recipe> --gpus 2k,2k+1`,
   one plan per layout to run one after another; do not re-type its points into a plan of your
-  own. A layout needing the recipe's TP2 or PD variant names the missing profile: write it
-  extending the recipe, as `gpt-oss-120b/best_known_1026-tp2` and `-pd1p1d` do.
+  own. A layout that needs a variant the recipe lacks (TP2, PD, a shape) names the missing
+  `[variant.<v>]`: add that table to the recipe's own file, as `gpt-oss-120b/best_known_1026`
+  holds `tp2` and `pd1p1d`; never a new file per variant.  A profile is one file: its top
+  level is the default, its `[variant.<v>]` tables (served as `<recipe>:<v>`) the layouts
+  and shapes, `from = ["tp2", "32k"]` composes them (`oaka profile show <recipe>:<v>`).
 - **Gates** stop a run with exit 3. A gsm8k score below `min_score` means the server answers
   wrongly: do not report its throughput. A fixed-seq `min_output_tok_s` is a speed
   threshold you set (what a bisect decides on).

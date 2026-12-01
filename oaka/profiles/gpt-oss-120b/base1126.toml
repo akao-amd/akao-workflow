@@ -151,11 +151,10 @@ description = "gpt-oss-120b base1126 at TP2 (both partitions of one DPX GPU): ba
 # hung TP2 servers under the profiler on base1111's trees).  Made 2026-11-26 for meta1124-mi450-trace on base1126,
 # not yet run; base1126-tp2 itself is not yet measured either.
 [variant.tp2-trace]
+from = ["tp2", "trace"]
 description = "gpt-oss-120b/base1126-tp2 for traces: enable-mixed-chunk off, prefill CUDA graph disabled"
-from = ["tp2"]
 arch = []
 [variant.tp2-trace.args]
-enable-mixed-chunk = false
 cuda-graph-backend-prefill = "disabled"
 
 # gpt-oss-120b/base1126-tp2-32k: base1126-tp2 at the meta1124 32k shape (32768/1024).  The minimal per-shape changes of KK's d21-01 SLA recipe
@@ -167,10 +166,8 @@ cuda-graph-backend-prefill = "disabled"
 #       and the uncapped default (2048) took ~1.05M tokens of KV from the full pool.
 #   32k: the default context; --max-running-requests 192 (KK's TP2 32k) so GBS 168 is admitted.
 [variant.tp2-32k]
+from = ["tp2", "32k"]
 description = "gpt-oss-120b/base1126-tp2 at meta1124 32k (32768/1024): KK's per-shape settings"
-from = ["tp2"]
-[variant.tp2-32k.env]
-SGLANG_AITER_HONOR_EXPLICIT_MEM_FRACTION = "1"
 [variant.tp2-32k.args]
 max-running-requests = 192
 
@@ -183,13 +180,8 @@ max-running-requests = 192
 #       and the uncapped default (2048) took ~1.05M tokens of KV from the full pool.
 #   --context-length 132096 (ISL 131072 + 1024), with SGLANG_ALLOW_OVERWRITE_LONGER_CONTEXT_LEN=1 as KK.
 [variant.tp2-128k]
+from = ["tp2", "128k"]
 description = "gpt-oss-120b/base1126-tp2 at meta1124 128k (131072/1024): KK's per-shape settings"
-from = ["tp2"]
-[variant.tp2-128k.env]
-SGLANG_AITER_HONOR_EXPLICIT_MEM_FRACTION = "1"
-SGLANG_ALLOW_OVERWRITE_LONGER_CONTEXT_LEN = "1"
-[variant.tp2-128k.args]
-context-length = 132096
 
 # gpt-oss-120b/base1126-tp2-1m: base1126-tp2 at the meta1124 1M shape (1048576/256).  The minimal per-shape changes of KK's d21-01 SLA recipe
 # (sync-gpt-oss ref/gptoss_sla_d21_repro_results.tar.gz, REPRO.md / remote/b1111/v2/start_server.sh, 2026-11-25),
@@ -207,12 +199,5 @@ context-length = 132096
 #       way): TP2 1M c 8, 286.1 tok/s, 28.0 ms (d21-02 meta1124_mi450/0003); TP1x2 1M unchanged at c 3 (307 vs 309
 #       tok/s), its KV pool (3.39M tokens) holds 3 x 1.05M, not 4.  The cost: no token is generated until all prefills end.
 [variant.tp2-1m]
+from = ["tp2", "1m"]
 description = "gpt-oss-120b/base1126-tp2 at meta1124 1M (1048576/256): KK's per-shape settings, mixed chunk off"
-from = ["tp2"]
-[variant.tp2-1m.env]
-SGLANG_AITER_HONOR_EXPLICIT_MEM_FRACTION = "1"
-SGLANG_ALLOW_OVERWRITE_LONGER_CONTEXT_LEN = "1"
-[variant.tp2-1m.args]
-enable-mixed-chunk = false
-context-length = 1052672
-json-model-override-args = '{"max_position_embeddings":1052672,"rope_scaling":{"rope_type":"yarn","factor":257.0,"original_max_position_embeddings":4096,"beta_fast":32.0,"beta_slow":1.0,"truncate":false}}'

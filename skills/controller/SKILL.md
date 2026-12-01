@@ -345,7 +345,9 @@ lessons. Later news goes into a dated "Update" section, not over the text.
   library is the repo's `oaka/`.  Workers initialized before 2026-10-10 still save into
   their box's old `/<year>/oaka/profiles`: bring such a file over with `akao cp` into
   `$AKAO_REPO_ROOT/oaka/profiles/<model>/` (with any profile it `extends` that the repo
-  lacks) and commit it.
+  lacks) and commit it.  A saved profile is a new file; when it is a variant of an existing
+  recipe (one layout or shape of it), fold it into that recipe's file as `[variant.<v>]`
+  before committing: one file per profile, variants inside (`oaka/README.md`, "Profiles").
 - A worker may also have pushed its commits to `origin/main` itself (its user asked; worker
   skill, "Fixing the tools"). Its report then names commit ids instead of a patch. Bring
   them in with `git -C "$AKAO_REPO_ROOT" pull --rebase origin main` and run the tests the

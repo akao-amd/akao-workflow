@@ -99,6 +99,7 @@ count = 1
 description = "gpt-oss-120b base1128-tp2 (TP2): base1127-tp2 + fp8 decode Q from RoPE + two-KV-heads decode attention"
 
 [variant.tp2-32k]
+from = ["tp2", "32k"]
 description = "gpt-oss-120b base1128-tp2-32k (TP2): base1127-tp2-32k + fp8 decode Q from RoPE + two-KV-heads decode attention"
 
 # gpt-oss-120b/base1128-tp2-32k as prefill-decode disaggregation over two physical MI45x GPUs in DPX mode: one TP2
@@ -124,6 +125,7 @@ count = 1
 count = 1
 
 [variant.tp2-128k]
+from = ["tp2", "128k"]
 description = "gpt-oss-120b base1128-tp2-128k (TP2): base1127-tp2-128k + fp8 decode Q from RoPE + two-KV-heads decode attention"
 
 # gpt-oss-120b/base1128-tp2-128k as prefill-decode disaggregation over two physical MI45x GPUs in DPX mode: one TP2
@@ -149,6 +151,7 @@ count = 1
 count = 1
 
 [variant.tp2-1m]
+from = ["tp2", "1m"]
 description = "gpt-oss-120b base1128-tp2-1m (TP2): base1127-tp2-1m + fp8 decode Q from RoPE + two-KV-heads decode attention"
 
 # gpt-oss-120b/base1128-tp2-1m as prefill-decode disaggregation over two physical MI45x GPUs in DPX mode: one TP2
