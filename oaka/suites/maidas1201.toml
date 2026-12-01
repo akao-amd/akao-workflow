@@ -6,6 +6,14 @@
 #
 # Self-contained, not `extends = "meta1124-mi450"`, so that suite stays as it is; kept in step with it by hand (its
 # header gives the concurrencies' reasons): range ratio 0.8, the GSM8K gate 0.93.
+# tp2ep2-* (MORI): NOT MEASURED.  The MORI gate failed on d21-15 (12-01, task 0002_maidas1201): SGLang falls back
+# from MORI EPv2 to EPv1 for GptOssForCausalLM ("EPv2 is validated on DeepSeek-V4 only"); EPv1 exit(-1)s in both
+# scheduler ranks in MORI's amd_smi topology init ("amdsmi_get_socket_handles reported 0 sockets", exit 255) though a
+# plain process on the same GPUs sees 4 sockets; and at fa3e1dda the gfx1250 W4A8 MoE (quark_w4a8_mxfp4_moe.py)
+# bypasses the MoeRunner, reads dispatch_output.topk_output and returns a StandardCombineInput, so it cannot consume
+# MORI's dispatch/combine.  Kept for when MORI engages (code work elsewhere, d21-18).
+# tp2ep2-noa2a-* (user, 12-01 ~18:40 CST): TP2EP2 without an a2a backend, as base1111 measured it: <profile>:
+# tp2ep2-noa2a-<shape> (tp2-<shape> + ep-size 2); the experts' outputs combine by the TP all-reduce.
 # Usability gate for tp2ep2 (brief A2): before any number, show MORI dispatching and combining in the live server,
 # GSM8K >= 0.93 on it, and which MoE kernel runs; never pass a number from a server whose a2a backend is not MORI.
 # The numbers for the sync-gpt-oss tracker are bench_one_batch runs against these servers (that repo's README,
@@ -13,7 +21,7 @@
 #
 # Draft:  oaka draft --suite maidas1201 --profile gpt-oss-120b/base1130_v3 --gpus 2k,2k+1 --thinking [--port N]
 
-description = "maidas1201: meta1124-mi450 (TP1x2 c84/c22/c3, TP2 c168/c44/c8) + TP2EP2 with MORI at TP2's points; per-shape recipe variants; GSM8K gate"
+description = "maidas1201: meta1124-mi450 (TP1x2 c84/c22/c3, TP2 c168/c44/c8) + TP2EP2 at TP2's points, with MORI (not measured: gate failed) and with no a2a backend; per-shape recipe variants; GSM8K gate"
 arch = ["gfx1250"]
 gpus = 2
 partitions_of_one_gpu = true
@@ -68,21 +76,42 @@ points = [[1048576, 256, 8]]
 
 [[layout]]
 name = "tp2ep2-32k"
-description = "one TP2 server across both partitions, EP 2 with MORI dispatch/combine, 32768/1024 at 168"
+description = "NOT MEASURED (MORI gate failed, 12-01): one TP2 server across both partitions, EP 2 with MORI dispatch/combine, 32768/1024 at 168"
 servers = [[0, 1]]
 variant = "tp2ep2-32k"
 points = [[32768, 1024, 168]]
 
 [[layout]]
 name = "tp2ep2-128k"
-description = "one TP2 server across both partitions, EP 2 with MORI dispatch/combine, 131072/1024 at 44"
+description = "NOT MEASURED (MORI gate failed, 12-01): one TP2 server across both partitions, EP 2 with MORI dispatch/combine, 131072/1024 at 44"
 servers = [[0, 1]]
 variant = "tp2ep2-128k"
 points = [[131072, 1024, 44]]
 
 [[layout]]
 name = "tp2ep2-1m"
-description = "one TP2 server across both partitions, EP 2 with MORI dispatch/combine, 1048576/256 at 8"
+description = "NOT MEASURED (MORI gate failed, 12-01): one TP2 server across both partitions, EP 2 with MORI dispatch/combine, 1048576/256 at 8"
 servers = [[0, 1]]
 variant = "tp2ep2-1m"
+points = [[1048576, 256, 8]]
+
+[[layout]]
+name = "tp2ep2-noa2a-32k"
+description = "one TP2 server across both partitions, EP 2 with no a2a backend (TP all-reduce combine, as base1111), 32768/1024 at 168"
+servers = [[0, 1]]
+variant = "tp2ep2-noa2a-32k"
+points = [[32768, 1024, 168]]
+
+[[layout]]
+name = "tp2ep2-noa2a-128k"
+description = "one TP2 server across both partitions, EP 2 with no a2a backend (TP all-reduce combine, as base1111), 131072/1024 at 44"
+servers = [[0, 1]]
+variant = "tp2ep2-noa2a-128k"
+points = [[131072, 1024, 44]]
+
+[[layout]]
+name = "tp2ep2-noa2a-1m"
+description = "one TP2 server across both partitions, EP 2 with no a2a backend (TP all-reduce combine, as base1111), 1048576/256 at 8"
+servers = [[0, 1]]
+variant = "tp2ep2-noa2a-1m"
 points = [[1048576, 256, 8]]

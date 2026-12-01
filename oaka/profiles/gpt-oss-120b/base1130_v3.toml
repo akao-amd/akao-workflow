@@ -90,3 +90,29 @@ description = "gpt-oss-120b base1130_v3-tp2ep2-128k : base1130_v3-tp2-128k with 
 [variant.tp2ep2-1m]
 from = ["tp2-1m", "tp2ep2"]
 description = "gpt-oss-120b base1130_v3-tp2ep2-1m : base1130_v3-tp2-1m with EP 2 and MORI dispatch/combine (FP8 off at 1M)"
+
+# TP2 with expert parallelism 2 and NO a2a backend (user, 12-01 ~18:40 CST, controller new_tray Amendment 3, after the
+# MORI gate failed): measured as base1111's [variant.tp2ep2] was.  The 128 experts split 64 + 64 over the two ranks
+# (expert map); each rank runs its experts on all tokens and the TP all-reduce combines.  moe-a2a-backend stays none
+# (the default), which is what the gfx1250 W4A8 path supports at fa3e1dda.  Inherited behaviour on that path (as
+# base1111 documented): SGLANG_GFX1250_W4A8_BYPASS_TOPK active (it needs a2a none); FlyDSL and the fused/kernel
+# gather switches inert under EP (expert_map set): every MoE batch runs aiter's triton moe_gemm_a8w4, rows gathered in
+# torch after _ep_routing.  So this layout measures EP and the non-FlyDSL MoE at once.
+[variant.tp2ep2-noa2a]
+description = "gpt-oss-120b base1130_v3-tp2ep2-noa2a : base1130_v3-tp2 with expert parallelism 2, no a2a backend (TP all-reduce combine)"
+from = ["tp2"]
+[variant.tp2ep2-noa2a.args]
+ep-size = 2
+
+[variant.tp2ep2-noa2a-32k]
+from = ["tp2-32k", "tp2ep2-noa2a"]
+description = "gpt-oss-120b base1130_v3-tp2ep2-noa2a-32k : base1130_v3-tp2-32k with EP 2, no a2a backend"
+
+[variant.tp2ep2-noa2a-128k]
+from = ["tp2-128k", "tp2ep2-noa2a"]
+description = "gpt-oss-120b base1130_v3-tp2ep2-noa2a-128k : base1130_v3-tp2-128k with EP 2, no a2a backend"
+
+# FP8 qkv/o_proj off, as tp2-1m.
+[variant.tp2ep2-noa2a-1m]
+from = ["tp2-1m", "tp2ep2-noa2a"]
+description = "gpt-oss-120b base1130_v3-tp2ep2-noa2a-1m : base1130_v3-tp2-1m with EP 2, no a2a backend (FP8 off at 1M)"
