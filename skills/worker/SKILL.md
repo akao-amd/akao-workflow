@@ -343,6 +343,10 @@ reported 30 minutes late the same night).
   output file has not grown for 10 minutes (even a 1M prefill logs every few seconds), the process is gone, or the GPUs
   went idle. Or start the job in the background so that its completion re-invokes you. Never end your turn while work
   runs with nothing that will wake you.
+- Watch the process that is alive, not a log file chosen earlier: map each live server (PID, port) to its own log
+  (`/proc/<pid>/fd/1,2` or the job's log path) at every check. A watcher that kept a finished job's log killed a healthy
+  server in the next job (ww49 12-01 10:42): a false positive that voided a run. Test a new watcher on a finished-job-then-
+  next-job sequence before trusting it.
 - A stall is a stability event: capture the last log lines and the process states, stop it as the request says, report
   `STABILITY:` at once.
 - Write the result the moment a job ends; then start the next queued item.
