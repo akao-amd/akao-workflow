@@ -1,0 +1,17 @@
+# GLM-4.7-FP8 (zai-org/GLM-4.7-FP8: compressed-tensors W8A8 FP8, channel weights, dynamic per-token
+# activations) on the flags of ROCm QA's sglang_glm_4.7_fp8_perf, the job that hit ROCM-31378 (decode
+# CUDA-graph capture crashed in apply_fp8_linear's `input_scale.numel() == 1` assert): SGLANG_USE_AITER=1,
+# --attention-backend triton, --tp-size 4 (tp comes from the plan's GPUs), decode CUDA graph on (SGLang's
+# default).  Nothing else from QA's job is carried: only these flags are in the ticket.  Not tuned.
+# Used by the ww49 recheck (amd_march_v1 task 0003, MI355X, UFB v1.0.0 image, ROCm 10.3.0a20261202):
+# amd_march with #50822 captures and serves; without #50822 capture crashes in apply_fp8_linear.  On that
+# image the answers were gibberish: its AITER lacked ROCm/aiter#7936, so per_token_quant_hip writes wrong FP8
+# bytes with ROCm 10.3 nightlies from 10.3.0a20261112.  Check accuracy before trusting a run on a new image.
+description = "GLM-4.7-FP8, ROCm QA's ROCM-31378 flags: AITER on, triton attention, TP4"
+model = "/model/GLM-4.7-FP8"
+
+[env]
+SGLANG_USE_AITER = "1"
+
+[args]
+attention-backend = "triton"
