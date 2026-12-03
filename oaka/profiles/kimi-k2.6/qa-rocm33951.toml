@@ -1,0 +1,21 @@
+# Kimi-K2.6 (moonshotai/Kimi-K2.6: compressed-tensors pack-quantized INT4 QAT, group 32, symmetric; MoE experts only,
+# attention/shared experts/dense MLP/lm_head bf16) on the flags of ROCm QA's sglang_kimi_k2.6_perf, the job that hit
+# ROCM-33951 (Triton 3.8 -> 3.9 perf drop + gsm8k gate 0.7225 < 0.92).  The ticket gives only "TP=4, gfx950, INT4 QAT,
+# aiter prefill + triton decode"; mapped here to SGLANG_USE_AITER=1 (also the image's own value),
+# --prefill-attention-backend aiter, --decode-attention-backend triton; tp comes from the plan's GPUs.
+# --trust-remote-code: the model ships its own config/processor code.  Nothing else of QA's job is known; not tuned.
+# On ROCm, compressed-tensors WNA16 MoE always takes CompressedTensorsWNA16TritonMoE (use_int4_w4a16 Triton GPTQ
+# kernel), the kernel ROCM-33951 is about.
+# Used by the ww49 recheck (amd_march_v1 task 0005, MI355X, UFB v1.0.0 image, ROCm 10.3.0a20261202): GSM8K 0.9727
+# (greedy, thinking off); the Triton 3.9 GPTQ MoE slowdown is still there.
+description = "Kimi-K2.6 INT4 QAT, ROCm QA's ROCM-33951 flags: aiter prefill + triton decode attention, TP4"
+arch = ["gfx950"]
+model = "/model/Kimi-K2.6"
+
+[env]
+SGLANG_USE_AITER = "1"
+
+[args]
+trust-remote-code = true
+prefill-attention-backend = "aiter"
+decode-attention-backend = "triton"
