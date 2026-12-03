@@ -18,7 +18,8 @@ drive worker containers directly; no agent sits on the box in between. akao's re
 is `README.md` in its repo (`$AKAO_REPO_ROOT`, default `/root/akao-workflow`; this skill
 lives there too); `akao <cmd> --help` for
 flags, `akao doctor` when akao itself misbehaves. Read the repo's `CLAUDE.md` first if you
-have not: it is every agent's orientation.
+have not: it is every agent's orientation and the authority for the shared
+local/remote delegation contract ("Local and remote agents").
 
 ## Your record — your artifact root
 
@@ -155,8 +156,10 @@ container for the old agent (`docker --context <nick> exec akao_<name> ps -eo pi
 grep [c]laude`): a `claude` orphaned by the drop may still run and act; stop it (that pid,
 after checking its working directory is the task's) before a second one resumes the same
 conversation. `/exit` ends the agent and the window; nothing keeps running in the container.
-This window is the worker's only agent: `akao init` starts none in the container (containers
-from before 10-31 may still have a tmux with one; leave it).
+This is the worker's interactive agent: `akao init` starts none in the container
+(containers from before 10-31 may still have a tmux with one; leave it).
+Headless delegations from local Cursor follow the shared contract in `CLAUDE.md`;
+they do not take ownership of this user window or permit simultaneous conversation writers.
 
 | Action | Command |
 |---|---|
@@ -246,6 +249,10 @@ needed, and missed when they did not have it:
   or permission.
 - **The report**: what it holds (numbers with their paths, negative results, failed attempts,
   patches), that the servers are stopped at the end.
+- **For a local Cursor delegation**: carry the assigned controller/worker role, exact
+  host/container/cwd, artifact root, expected report/result and scoped grants into the
+  brief. Preserve them in onward worker requests; changing transport is not a new task
+  or a new grant. For a known conversation, use its exact `--resume <id>`, not `--continue`.
 
 Have the reviewer (codex, when the user runs one) read a brief that sets up an experiment or a
 risky change before the worker starts: in ww43 it took two or three rounds per brief and caught
@@ -275,7 +282,7 @@ to. A progress note that changes no acceptance criterion needs no round.
 - **Disk full, GPUs wedged, a daemon stopped**: stop your own affected GPU work as access permits, record it, tell
   the user. Resets, reboots and starting or stopping a box's docker are theirs to authorize
   (`akao init` names a stopped daemon's fix; some boxes keep it stopped on purpose).
-- **Secrets on disk**: a file holding a token (a copied env snapshotter wrote five into
+- **Secrets leaked into artifacts**: a file exposing a token (a copied env snapshotter wrote five into
   `server_envs/` on three boxes, ww43) is masked in place (`<masked>`) where you may write;
   say where you may not, and tell the user which keys to rotate.
 
@@ -302,25 +309,19 @@ It covers that scope only. (On this console's installs, a root `claude` refused
 `--dangerously-skip-permissions`; `--permission-mode dontAsk --allowedTools <list>` ran, and
 allows only what the list names: ww43, 140.)
 
-## Asking the local agent
+## Local callbacks
 
-When a worker (or you) needs a favour the Linux box cannot do — writing the team's
-OneDrive is the usual example, not the only one — a local agent on the personal
-Windows machine may already be reverse-tunnelled onto that box at
-`127.0.0.1:<port>`. The user starts it there ("connect to m12-33, open port 5566,
-and provide your service"). You do not open that tunnel from the console.
+For work the personal Windows machine can do (OneDrive is one example), use the
+provided mailbox with `utils/local_agent.py` per `CLAUDE.md`, "Local and remote agents".
+Ask local Cursor to hand off the endpoint/client/private auth into each worker's
+exact container; your own private path is not automatically visible there. Workers
+source their delivered `auth.env` (not a token-only file) without printing/tracing it;
+never put a literal token in a brief or record. Keep the job ID and originating
+worker/task/session with the result so it returns to the right conversation.
 
-Tell the worker the port and token, or ask yourself:
-
-```
-python3 $AKAO_REPO_ROOT/utils/local_agent.py ask \
-  --file <path> --file <path> \
-  "<ordinary language: every file, every destination, or whatever else>"
-```
-
-`$AKAO_REPO_ROOT/CLAUDE.md`, "Asking the local agent", is the protocol. The
-ask is a sentence, not a single-folder upload. If the port does not answer,
-tell the user; they start the local service.
+When local Cursor is awaiting your headless turn, follow that contract's no-wait
+handoff, not a blocking callback. The local counterpart services the job and resumes
+your exact session; it does not thereby acquire control of a user's tmux window.
 
 ## The day's summary
 

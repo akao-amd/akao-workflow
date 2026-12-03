@@ -20,11 +20,10 @@ the tools").
 | **Controller** | the console, where `akao` runs | brings up and briefs worker containers on remote boxes, hands artifacts between them | `$AKAO_REPO_ROOT/skills/controller/SKILL.md` |
 | **Worker** | a worker container `akao_<name>` | does the jobs — sorted requests from the controller, sometimes ad hoc from the user | `$AKAO_REPO_ROOT/skills/worker/SKILL.md` |
 
-A **local serving agent** on the personal Windows machine is a third place, not a third
-akao role: it reverse-tunnels a mailbox onto a named box so you can ask it for favours
-that Linux workstations cannot do (OneDrive is the usual example, not the only one).
-Its program and skill live in the journal's `nocopy/serve_remote_agent`. How you talk to
-it from here is below, "Asking the local agent", and `$AKAO_REPO_ROOT/utils/local_agent.py`.
+The **local personal Windows Cursor agent** is a location and counterpart, not a third
+akao role. It can delegate to remote controllers/workers and service their callbacks
+(OneDrive is one example). The shared contract is below, "Local and remote agents";
+the bridge's canonical manual is `nocopy/cursor_with_remote_agent/SKILL.md`.
 
 **Identify yourself from the signal you were given** — check in order, stop at the first match:
 
@@ -124,40 +123,80 @@ tests to run before every commit). One focused commit per fix, on `main`, with i
 
 ## Credentials
 
-Never write a token (`GH_TOKEN`, `AMD_LLM_API_KEY`, any key or password) into a file, a
-script, a commit, a test, a record, a report, or a command line that gets saved: Claude
-Code stores approved commands verbatim in `.claude/settings.local.json`, which is how a
-GitHub token once ended up there in plain text.  Read it from the environment at the
-moment of use (`"$GH_TOKEN"`), and mask it in output you keep (`sed "s|$GH_TOKEN|<token>|g"`).
-If it is not in the environment, ask the user; do not search the disk for one.  `.claude/`
-is git-ignored.
+Never put a literal token (`GH_TOKEN`, `AMD_LLM_API_KEY`, any key or password) in a
+file, script, commit, test, brief, prompt, record, report or saved command. Claude Code saves
+approved commands verbatim in `.claude/settings.local.json`; that once exposed a GitHub
+token. Read credentials from the environment at use (`"$GH_TOKEN"`) and mask kept output.
+For callbacks, use `SRA_URL` plus `SRA_TOKEN` from the environment, or `SRA_TOKEN_FILE`
+pointing to a private **token-only** file. Bridge handoffs deliver `token` and an
+`auth.env` script that sets the URL and token-file path; source the script without
+printing/tracing it. Never set `SRA_TOKEN_FILE` to `auth.env`. Private runtime credential
+files are the storage exception, not journal artifacts. Pass paths, never contents.
+Bridge configs may contain command/session
+placeholders, not credentials. If credentials are missing, ask; do not search the disk
+for them. `.claude/` is git-ignored.
 
-## Asking the local agent
+## Local and remote agents
 
-A local agent on the personal Windows machine may be listening on this box at
-`127.0.0.1:<port>` (a reverse SSH tunnel the user started there: "connect to
-this nick, open port N"). Use it when you need something that
-machine can do and this box cannot. OneDrive / SharePoint is the example that
-comes up most; the ask can be anything, and a OneDrive ask may name several
-files and several destinations.
+This is the shared delegation/callback contract; role skills specialize it.
+`nocopy/cursor_with_remote_agent/SKILL.md` is the canonical bridge manual;
+`scripts/cwra.py` provides `ask`, `agents`, `mcp` and `serve <subcommand>` (the former
+serving commands). Its `scripts/local_agent.py` is the standalone Python 3.10+,
+stdlib-only callback client distributed here as `utils/local_agent.py`.
 
-The pipe does not interpret the sentence. You write ordinary language, attach
-the files, and wait for ok or fail.
+### Delegation and conversations
 
-```
-export SRA_URL=http://127.0.0.1:<port>
-export SRA_TOKEN=<token the user gave with the port>
-python3 $AKAO_REPO_ROOT/utils/local_agent.py ping
-python3 $AKAO_REPO_ROOT/utils/local_agent.py ask \
+- The local Cursor agent can initiate headless SSH/docker print-mode requests addressed
+  by **host + container + cwd**. Keep the requested target: another container or cwd on
+  the same host is not a substitute. Include the role, task, artifact root, expected
+  result/report path and scoped grants in the delegation.
+- User/controller-scoped authorization persists across locations. Transport neither
+  expands permission nor adds an approval gate; do not re-ask only because work moved.
+  Existing artifact, user-permission and interactive-tmux handoff rules still apply.
+- Headless requests are distinct from the user-owned interactive tmux agent. Never
+  run simultaneous writers on one conversation. Retain the returned session ID;
+  continuity requires **`--resume <exact-id>`** on the next request. Merely naming an ID
+  does not resume it, and `--continue` chooses the latest conversation, not that ID.
+  At the local bridge, use explicit `--session SID` or `--fresh` for delegations;
+  the bridge translates `--session` to Claude's `--resume`.
+
+### Callbacks to the local agent
+
+A reverse-tunnelled mailbox may listen on the named box at `127.0.0.1:<port>`.
+Requests are ordinary language, including every file and destination, renames, links
+or other work; the pipe does not interpret them. Put the origin host, container,
+task/cwd and remote conversation session ID in `--who` and/or the request text.
+Use only the supplied endpoint/auth path; if unavailable, report it, not another route.
+The local agent's `handoff --host H --container C --directory DIR` delivers the client,
+`auth.env` and token-only file into that **exact container**. A controller's private
+path is not automatically visible in workers; request a handoff for each recipient.
+
+```bash
+source /private/path/provided/by/bridge/auth.env  # no echo or shell tracing
+python3 "$AKAO_REPO_ROOT/utils/local_agent.py" ping
+python3 "$AKAO_REPO_ROOT/utils/local_agent.py" ask --no-wait \
+  --who "host=<host> container=akao_<name> task=<task-dir> session=<session-id>" \
   --file ./REPORT.md --file ./summary.xlsx \
-  "put REPORT.md on the shared folder the GPU group uses this week, and the xlsx into the Q4 notes folder as well"
+  "put REPORT.md in the GPU group's shared folder and summary.xlsx in the Q4 notes; return both links"
+python3 "$AKAO_REPO_ROOT/utils/local_agent.py" job <saved-job-id>
 ```
 
-`--file` may be repeated. `--pull /path/on/the/box` (repeatable) sends a path
-hint; the local agent fetches it. `--no-wait` returns the job id. `ping` is
-the pipe check, not a favour. MCP: `python3 $AKAO_REPO_ROOT/utils/local_agent.py mcp`
-with the same env. If nothing answers on the port, say so; do not invent another
-route to Windows.
+`--file` and `--pull /absolute/remote/path` are repeatable; the latter is a fetch hint,
+not an upload. The delivered `/private/path/provided/by/bridge/local_agent.py` also
+works without a workflow checkout. MCP: `python3 "$AKAO_REPO_ROOT/utils/local_agent.py" mcp`,
+same env.
+
+**Avoid the callback deadlock:** when this headless request is being awaited by the
+same local Cursor conversation that must service the callback, post with `--no-wait`
+(MCP `wait: false`), return the job ID and end the remote turn. The local agent then
+claims the job, reports progress, finishes it with `ok` or `fail`, and resumes the remote
+agent using `--resume <exact-id>` with the result. Interactive/autonomous callers may
+wait only when an independent local agent is actively servicing the mailbox.
+
+`ping` proves only the pipe answers, not that an agent is servicing it. Only terminal
+`ok` means success; `fail` is failure, and pending/running/timeouts are not success.
+Save the job ID; after an interrupted or timed-out mutating ask, inspect that job before
+retrying. Never blindly repost it.
 
 ## Hand-off between agents
 
@@ -209,7 +248,8 @@ utils/                agent.sh (claude + codex via the AMD gateway), install_gh.
                       ssh (the PATH wrapper docker's ssh transport goes through; see Design notes)
                       deploy.sh (a new box: unused NVMe -> RAID0 at /mnt/raid, docker/containerd
                       roots and models there; controller skill),
-                      local_agent.py (ask the reverse-tunnelled local agent; "Asking the local agent")
+                      local_agent.py (standalone callback client from cursor_with_remote_agent;
+                      "Local and remote agents")
 TEST.md               test layers: cargo test, real GPU smoke, environment doctors
 .state/               the console's akao state, git-ignored (Runtime state)
 .githooks/post-commit builds akao (release) and a static oaka into oaka/bin

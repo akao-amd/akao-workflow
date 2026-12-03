@@ -19,6 +19,11 @@ numbered dir under your **artifact root**, `$AKAO_ARTIFACT_ROOT` (or, in a conta
 before it, the working directory your shell starts in). `oaka check` warns when a plan's
 directory is not such a task dir.
 
+Read `CLAUDE.md` first: it is the authority for shared rules, including "Local and
+remote agents". A headless request from personal Windows Cursor still assigns you the
+worker role; use its named host/container/cwd, artifact root, result path and scoped
+grants, not another same-host target. Interactive tmux ownership is unchanged.
+
 **Defaults**, unless the request says otherwise: SGLang = `/sgl-workspace/sglang`, AITER =
 `/sgl-workspace/aiter`, Triton = `/sgl-workspace/triton-custom` (gfx1250 images only);
 everything you produce under your artifact root, sorted as below.
@@ -378,36 +383,27 @@ later see what you did and rerun it without you? Keep names descriptive
   `HIP_*`, `HSA_*`, `ROCR_*`, `TRITON_*`, `PYTHONPATH`, ...), never `env`, `/proc/<pid>/environ`
   or `docker inspect` unfiltered. Check scripts you copy from another task for the same thing:
   a full-environment snapshotter, copied from task to task, put all five secrets in plain text
-  into `server_envs/` on three boxes in one day (ww43). If you find a secret in a file, replace its
+  into `server_envs/` on three boxes in one day (ww43). If a secret is exposed in an artifact, replace its
   value with `<masked>` where you may write, and say in your report where it is where you may not.
 - **`english.md`** — the user is a non-native speaker improving their English. When a prompt
   has an awkward phrasing, quietly append `Original / Better / Why` (one line each). Only
   real improvements; never interrupt the task, and never correct them in replies unless
   asked.
 
-## Asking the local agent
+## Local callbacks
 
-When you need something this box cannot do. OneDrive / SharePoint is the usual
-example (AMD IT blocks it here; the personal Windows machine can); the ask can
-be anything else that machine can do. A local agent may be listening on this
-box at `127.0.0.1:<port>` — the user or controller names the port and token.
+Use `utils/local_agent.py` (or the delivered standalone copy) with the supplied
+endpoint/auth environment for work the personal Windows machine can do
+(OneDrive/SharePoint is one example). Source the `auth.env` handed into your exact
+container without printing/tracing it; it sets `SRA_TOKEN_FILE` to a separate token-only
+file. A controller's auth path is not automatically visible here. Follow `CLAUDE.md`,
+"Local and remote agents"; never paste a token into a brief, prompt or artifacts.
 
-```
-export SRA_URL=http://127.0.0.1:<port>
-export SRA_TOKEN=<token>
-python3 $AKAO_REPO_ROOT/utils/local_agent.py ping
-python3 $AKAO_REPO_ROOT/utils/local_agent.py ask \
-  --file ./REPORT.md --file ./summary.xlsx \
-  "put REPORT.md on the shared folder the GPU group uses this week, and the xlsx into the Q4 notes folder as well"
-```
-
-The sentence is the request: several files, several destinations, a rename, a
-share link, mail, a browser check — say all of it. `--file` may be repeated.
-`--pull /abs/path` (repeatable) is a hint for the local agent to fetch that
-path; it does not upload by itself. Wait for `ok` or `fail`. If `ping` fails,
-stop and say the port is dead; do not try to reach Windows another way.
-
-`$AKAO_REPO_ROOT/CLAUDE.md`, "Asking the local agent".
+Name your origin host/container/task/session and every file/destination in the ask.
+Keep its job ID and terminal result in your report. If the local Cursor caller is
+awaiting your headless turn, post without waiting, return the ID and end the turn so
+it can service the job and resume your exact session. That handoff supplies the
+wake-up required by "Never wait blind"; pending/timeouts are not completion.
 
 ## What not to turn into a tool
 

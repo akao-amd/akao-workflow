@@ -35,9 +35,9 @@ makes docker's `ssh://` contexts read akao's `.ssh/config` (`akao doctor` checks
 | `oaka`, static musl | `oaka/bin/oaka` (x86_64) and `oaka/bin/oaka.aarch64` (the GB300 trays) in this checkout (git-ignored) | workers, at their next `akao init` (step 8 puts it into the worker's clone, step 9 links it onto PATH) |
 | `CLAUDE.md`, skills, `utils/`, oaka's library (`oaka/profiles`, `oaka/stacks.toml`) | nowhere: read in place from this checkout (`$AKAO_REPO_ROOT`) | workers, at their next `akao init` (step 8 updates the worker's own clone) |
 
-So a worker gets a new `oaka` only when `akao init` runs again for it; re-running init on an
-existing container is safe (every step reuses what exists) as long as `--skip-setup` is
-not given, since that skips the deploy and the link.  Both tools print the commit they were
+So a worker gets a new `oaka`, committed skills and `utils/local_agent.py` only when
+`akao init` runs again for it without `--skip-setup`. Do not refresh a measuring worker:
+idempotent setup still changes its tools. Both tools print the commit they were
 built from: `akao --version`, `oaka --version`.  Code that was not committed is in neither:
 `cargo build` alone only refreshes `target/`.
 
@@ -277,14 +277,19 @@ akao rm h13-16 base1021_pd                                     # stop and remove
   below it). The console's tmux windows are left alone; their `docker exec` ends with the
   container, and tmux may retain a dead pane.
 
-## Asking a local agent on the personal machine
+## Local Cursor and remote agents
 
-A reverse-tunnelled mailbox may be listening on a box at `127.0.0.1:<port>`
-(started from Windows: "connect to HOST, open port N").
-Controllers and workers ask it with `$AKAO_REPO_ROOT/utils/local_agent.py`
-(`CLAUDE.md`, "Asking the local agent"). The program only carries the
-sentence and the files; the local agent does the favour (OneDrive is an
-example, not a built-in).
+The personal Windows Cursor agent can initiate headless SSH/docker print-mode work
+and service reverse callbacks; it is a location/counterpart, not a new akao role.
+The shared authorization, exact-target/session, callback and credential contract is
+[CLAUDE.md, "Local and remote agents"](CLAUDE.md#local-and-remote-agents).
+
+The sibling `nocopy/cursor_with_remote_agent/SKILL.md` is the canonical bridge manual.
+Its `scripts/cwra.py` exposes `ask`, `agents`, `mcp` and `serve <subcommand>` (start,
+inbox, claim, progress, finish, etc.). Its `scripts/local_agent.py` is distributed as
+`$AKAO_REPO_ROOT/utils/local_agent.py`: Python 3.10+, stdlib only, for remote callbacks.
+Deployment remains `akao init` shipping committed workflow files, not a copy of the
+sibling bridge. Interactive worker windows and their handoff rules are unchanged.
 
 ## Deploying a controller
 

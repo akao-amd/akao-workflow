@@ -10,6 +10,20 @@ must provide (paths, env vars, tools) or after setting one up.
 cargo fmt && cargo clippy --all-targets -- -D warnings && cargo test
 ```
 
+For the standalone Python 3.10+ callback client, also run from the repo root:
+
+```bash
+python3 -B -m unittest discover -s tests -p test_local_agent.py -v
+```
+
+Keep `tests/test_local_agent.py` hermetic (loopback stand-ins, no live bridge or
+credentials). Cover JSON/multipart asks, repeated files/pull hints, origin metadata,
+`SRA_TOKEN`/`SRA_TOKEN_FILE`, CLI/MCP no-wait submission and job lookup, terminal
+`ok`/`fail`, and pending/timeouts not reported as success. The distributed
+`utils/local_agent.py` must work without the sibling bridge or third-party packages.
+The canonical source is `nocopy/cursor_with_remote_agent/scripts/local_agent.py`;
+check the two copies stay identical when updating it.
+
 - Unit tests sit in each module: profile overlays, `extends` and variants (composition, conflicts, old names), plan validation messages,
   compile output (`bash -n` on every script), draft, akao's TSV/config/argv builders.
 - `oaka/tests/run_all.rs` runs the real `oaka` binary and the bash it compiles against

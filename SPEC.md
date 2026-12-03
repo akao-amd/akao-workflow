@@ -62,11 +62,12 @@ its box's docker.
   worker's; vllm's images have ENTRYPOINT `vllm serve`, which took `sleep` for a model and
   exited, and `--rm` removed the container.  `--init` reaps the orphans worker processes
   leave behind, which `sleep` would not.
-- **No agent and no tmux inside the container** (2026-10-31; until then init started a `claude` in a
-  container tmux): the worker's agent runs in a window of the console's tmux (`akao open`), where
+- **Init starts no resident agent or tmux inside the container** (2026-10-31; until then init started a `claude` in a
+  container tmux): the interactive worker agent runs in a window of the console's tmux (`akao open`), where
   the controller and the user see every worker side by side.  Why: the in-container one was a second,
   unwatched agent nobody used, and the step broke on an image whose library path shadows the
   system's libtinfo (rocm/sgl-dev:v0.5.23-rocm724-mi35x-20261031: tmux exits 127).
+  Headless print-mode delegations are separate requests, not another resident agent.
 - **An NVIDIA box gets the same worker** (2026-10-13; fully set up 10-24, for the GB300
   trays): only the `docker run` skeleton differs, `--gpus all` and the flags of a hand-run
   GB300 container (known to work there), plus the host network; mounts, setup steps and oaka
@@ -107,6 +108,32 @@ its box's docker.
   account).  Why: ssh refuses a command alongside a `RemoteCommand`.  The commands then run
   with the account's own `HOME`, so remote scripts take every host path from `hosts.tsv`'s
   `host_home`, never `$HOME` or `~`.
+
+### Decisions on local Cursor and remote agents
+
+The shared contract lives in `CLAUDE.md`, "Local and remote agents"; role skills keep
+only role-specific practice.
+
+- **Location is not a role or a permission boundary.** The personal Windows Cursor
+  counterpart may initiate remote controller/worker work and service callbacks. Existing
+  scoped grants travel with the task; transport grants nothing new and adds no approval
+  gate. Why: relocating authorized work must not silently broaden or block it.
+- **A target and a conversation are explicit.** Headless SSH/docker print-mode work
+  names host, container and cwd; continuity uses an exact session ID with `--resume`.
+  It does not substitute a same-host target or the latest conversation, and never writes
+  concurrently with an interactive agent to the same conversation. Why: shared hosts
+  and user-owned tmux windows do not imply shared task ownership.
+- **Callbacks are natural-language jobs, not folder uploads.** They preserve multiple
+  files/destinations and origin host/container/task/session. A headless caller awaited by
+  its own local servicing conversation yields after posting the job, then is resumed
+  after local completion. Why: waiting in both directions deadlocks; a live pipe is not
+  an active agent, and a pending job or timeout is not a successful result.
+- **One bridge, one standalone callback client.** The sibling
+  `nocopy/cursor_with_remote_agent/SKILL.md` and `scripts/cwra.py` unify outbound requests
+  and serving. Its `scripts/local_agent.py` is distributed as this repo's
+  `utils/local_agent.py`, still delivered with committed skills by `akao init`, never by
+  refreshing measuring workers. Why: workers need only Python 3.10+ and the stdlib, not
+  the local bridge installation; deployment and artifact rules stay unchanged.
 
 ## Worker-side plan generator and script compiler: `oaka`
 
@@ -398,7 +425,12 @@ Where the how lives: worker reference (commands, plan and profile fields)
   means no variable to forget in a tmux window or a non-login shell (the `ssh` wrapper falls
   back to the same path), and `/<year>/nocopy` is year-scoped work space, not configuration.
   The keys sit in a git work tree: `/.state/` is ignored, and init ships commits only.
-- **Tokens only from the environment, at the moment of use.**  Why: a GitHub token typed
+- **Credentials from the environment or private runtime token-only files, never
+  recorded literals.** A bridge handoff delivers a token-only file and an `auth.env`
+  script setting its `SRA_TOKEN_FILE` path into each exact recipient container;
+  an environment script is not itself a bearer token. Configs hold command/session
+  placeholders, not credentials. Why: private paths need not be shared between
+  controller/worker containers, and a GitHub token typed
   into a command once ended up in plain text in `.claude/settings.local.json`; `.claude/` is
   now git-ignored.
 

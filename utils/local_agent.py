@@ -2,7 +2,7 @@
 """Talk to a local serving agent reverse-tunnelled onto this box.
 
 Standalone: Python 3.10+, stdlib only. Keep in sync with
-nocopy/serve_remote_agent/remote/local_agent.py.
+akao-workflow/utils/local_agent.py.
 
   export SRA_URL=http://127.0.0.1:5566
   export SRA_TOKEN=<token>
@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import sys
 import time
@@ -25,6 +26,22 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT_URL = "http://127.0.0.1:5566"
+
+
+def load_token() -> str:
+    """Read handoff credentials without putting them in argv or prompts."""
+    token = os.environ.get("SRA_TOKEN")
+    if token:
+        return token
+    filename = os.environ.get("SRA_TOKEN_FILE")
+    return Path(filename).expanduser().read_text(encoding="utf-8").strip() if filename else ""
+
+
+def nonnegative_timeout(raw: str) -> float:
+    value = float(raw)
+    if not math.isfinite(value) or value < 0:
+        raise argparse.ArgumentTypeError("timeout must be finite and nonnegative")
+    return value
 
 
 class HttpError(RuntimeError):
@@ -56,7 +73,8 @@ def _request(
             raw = resp.read()
             return json.loads(raw.decode("utf-8")) if raw else {}
     except urllib.error.HTTPError as e:
-        err = e.read().decode("utf-8", "replace")[:1000]
+        with e:
+            err = e.read().decode("utf-8", "replace")[:1000]
         raise HttpError(e.code, err) from None
 
 
@@ -111,7 +129,7 @@ class Client:
             timeout=self.timeout,
         )
 
-    def job(self, job_id: str, wait: float = 0.0, since: str | None = None) -> dict[str, Any]:
+    def job(self, job_id: str, wait: float = 0.0, since: str | None = None, timeout: float | None = None) -> dict[str, Any]:
         q: dict[str, str] = {}
         if wait:
             q["wait"] = str(wait)
@@ -122,18 +140,35 @@ class Client:
             "GET",
             f"{self.url}/v1/jobs/{job_id}{suffix}",
             token=self.token,
-            timeout=self.timeout + (wait or 0),
+            timeout=self.timeout + (wait or 0) if timeout is None else timeout,
         )
 
     def wait_done(self, job_id: str, timeout: float = 3600.0) -> dict[str, Any]:
-        deadline = time.time() + timeout
-        doc = self.job(job_id)
-        while doc.get("status") not in ("ok", "fail"):
-            remaining = deadline - time.time()
+        if not math.isfinite(timeout) or timeout < 0:
+            raise ValueError("timeout must be finite and nonnegative")
+        deadline = time.monotonic() + timeout
+        doc: dict[str, Any] = {"id": job_id, "status": "pending"}
+        first = True
+        while True:
+            remaining = deadline - time.monotonic()
             if remaining <= 0:
+                break
+            wait = 0.0 if first else min(30.0, remaining)
+            try:
+                doc = self.job(
+                    job_id, wait=wait, since=doc.get("status") if not first else None,
+                    timeout=min(self.timeout + wait, remaining),
+                )
+            except TimeoutError:
+                break
+            except urllib.error.URLError as e:
+                if isinstance(e.reason, TimeoutError):
+                    break
+                raise
+            if doc.get("status") in ("ok", "fail"):
                 return doc
-            doc = self.job(job_id, wait=min(30.0, remaining), since=doc.get("status"))
-        return doc
+            first = False
+        return {**doc, "pending": True, "timed_out": True}
 
 
 TOOLS = [
@@ -153,6 +188,7 @@ TOOLS = [
                 "files": {"type": "array", "items": {"type": "string"}},
                 "pull": {"type": "array", "items": {"type": "string"}},
                 "wait": {"type": "boolean", "default": True},
+                "timeout": {"type": "number", "minimum": 0, "default": 3600},
             },
             "required": ["ask"],
         },
@@ -174,32 +210,62 @@ TOOLS = [
 ]
 
 
+_mcp_framing = "newline"
+
+
 def _mcp_read() -> dict[str, Any] | None:
+    global _mcp_framing
+    line = sys.stdin.buffer.readline()
+    while line and not line.strip():
+        line = sys.stdin.buffer.readline()
+    if not line:
+        return None
+    if line.lstrip().startswith(b"{"):
+        _mcp_framing = "newline"
+        msg = json.loads(line.decode("utf-8"))
+        if not isinstance(msg, dict):
+            raise ValueError("MCP message must be an object")
+        return msg
+    _mcp_framing = "headers"
     headers: dict[str, str] = {}
     while True:
-        line = sys.stdin.buffer.readline()
         if not line:
-            return None
+            raise ValueError("incomplete MCP headers")
         if line in (b"\r\n", b"\n"):
             break
         k, _, v = line.decode("utf-8", "replace").partition(":")
         headers[k.strip().lower()] = v.strip()
+        line = sys.stdin.buffer.readline()
     n = int(headers.get("content-length") or "0")
     if n <= 0:
-        return None
-    return json.loads(sys.stdin.buffer.read(n).decode("utf-8"))
+        raise ValueError("missing MCP Content-Length")
+    raw = sys.stdin.buffer.read(n)
+    if len(raw) != n:
+        raise ValueError("incomplete MCP body")
+    msg = json.loads(raw.decode("utf-8"))
+    if not isinstance(msg, dict):
+        raise ValueError("MCP message must be an object")
+    return msg
 
 
 def _mcp_write(msg: dict[str, Any]) -> None:
     raw = json.dumps(msg, ensure_ascii=False).encode("utf-8")
-    sys.stdout.buffer.write(f"Content-Length: {len(raw)}\r\n\r\n".encode("ascii"))
-    sys.stdout.buffer.write(raw)
+    if _mcp_framing == "headers":
+        sys.stdout.buffer.write(f"Content-Length: {len(raw)}\r\n\r\n".encode("ascii") + raw)
+    else:
+        sys.stdout.buffer.write(raw + b"\n")
     sys.stdout.buffer.flush()
 
 
 def mcp_loop(client: Client) -> int:
+    global _mcp_framing
+    _mcp_framing = "newline"
     while True:
-        msg = _mcp_read()
+        try:
+            msg = _mcp_read()
+        except (ValueError, UnicodeError):
+            _mcp_write({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "invalid JSON-RPC message"}})
+            continue
         if msg is None:
             return 0
         method = msg.get("method")
@@ -210,7 +276,7 @@ def mcp_loop(client: Client) -> int:
                     "jsonrpc": "2.0",
                     "id": req_id,
                     "result": {
-                        "protocolVersion": "2024-11-05",
+                        "protocolVersion": (msg.get("params") or {}).get("protocolVersion") or "2024-11-05",
                         "capabilities": {"tools": {}},
                         "serverInfo": {"name": "local-agent", "version": "0.1.0"},
                     },
@@ -242,7 +308,7 @@ def mcp_loop(client: Client) -> int:
                         pull=[str(p) for p in (args.get("pull") or [])],
                         files=files,
                     )
-                    data = client.wait_done(posted["id"]) if args.get("wait", True) else posted
+                    data = client.wait_done(posted["id"], timeout=float(args.get("timeout", 3600))) if args.get("wait", True) else posted
                 else:
                     raise ValueError(f"unknown tool {name}")
                 text = json.dumps(data, ensure_ascii=False, indent=2)
@@ -250,7 +316,10 @@ def mcp_loop(client: Client) -> int:
                     {
                         "jsonrpc": "2.0",
                         "id": req_id,
-                        "result": {"content": [{"type": "text", "text": text}]},
+                        "result": {
+                            "content": [{"type": "text", "text": text}],
+                            **({"isError": True} if data.get("timed_out") or data.get("status") == "fail" else {}),
+                        },
                     }
                 )
             except Exception as e:
@@ -258,7 +327,7 @@ def mcp_loop(client: Client) -> int:
                     {
                         "jsonrpc": "2.0",
                         "id": req_id,
-                        "error": {"code": -32000, "message": str(e)},
+                        "error": {"code": -32000, "message": str(e).replace(client.token, "<token>") if client.token else str(e)},
                     }
                 )
             continue
@@ -274,7 +343,7 @@ def mcp_loop(client: Client) -> int:
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="Ask the reverse-tunnelled local agent.")
     p.add_argument("--url", default=os.environ.get("SRA_URL") or DEFAULT_URL)
-    p.add_argument("--token", default=os.environ.get("SRA_TOKEN") or "")
+    p.add_argument("--token", default=None)
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("ping")
     ask = sub.add_parser("ask")
@@ -283,12 +352,13 @@ def main(argv: list[str] | None = None) -> int:
     ask.add_argument("--file", action="append", dest="files", default=[])
     ask.add_argument("--pull", action="append", dest="pull", default=[])
     ask.add_argument("--no-wait", action="store_true")
+    ask.add_argument("--timeout", type=nonnegative_timeout, default=3600.0, help="maximum seconds to wait for completion")
     job = sub.add_parser("job")
     job.add_argument("id")
     job.add_argument("--wait", type=float, default=0)
     sub.add_parser("mcp")
     args = p.parse_args(argv)
-    client = Client(args.url, token=args.token, timeout=120.0)
+    client = Client(args.url, token=load_token() if args.token is None else args.token, timeout=120.0)
     if args.cmd == "ping":
         print(json.dumps(client.health(), indent=2, ensure_ascii=False))
         return 0
@@ -298,9 +368,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "ask":
         files = [Path(f) for f in args.files]
         posted = client.ask(args.text, who=args.who, pull=args.pull, files=files)
-        doc = posted if args.no_wait else client.wait_done(posted["id"])
+        doc = posted if args.no_wait else client.wait_done(posted["id"], timeout=args.timeout)
         print(json.dumps(doc, indent=2, ensure_ascii=False))
-        return 0 if doc.get("status") != "fail" else 1
+        if args.no_wait:
+            return 0
+        return 0 if doc.get("status") == "ok" else (1 if doc.get("status") == "fail" else 2)
     if args.cmd == "mcp":
         return mcp_loop(client)
     p.error(f"unknown {args.cmd}")
@@ -310,8 +382,12 @@ def main(argv: list[str] | None = None) -> int:
 if __name__ == "__main__":
     try:
         raise SystemExit(main())
-    except HttpError as e:
-        print(e, file=sys.stderr)
+    except (HttpError, OSError, ValueError) as e:
+        try:
+            secret = load_token()
+        except OSError:
+            secret = os.environ.get("SRA_TOKEN", "")
+        print(str(e).replace(secret, "<token>") if secret else str(e), file=sys.stderr)
         raise SystemExit(1)
     except KeyboardInterrupt:
         raise SystemExit(130)
