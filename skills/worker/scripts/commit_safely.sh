@@ -1,33 +1,30 @@
 #!/bin/bash
-# Run pre-commit over a branch's own files until it is genuinely clean, folding
-# every hook rewrite back into the commit it belongs to.
+# Check a branch's changed files with pre-commit; amend HEAD with hook rewrites.
 #
 #   WT=<repo> [MAIN=origin/main] bash commit_safely.sh
 #
-# Why a loop: isort / ruff --fix / ruff-format / trailing-whitespace rewrite the
-# file and THEN report non-zero. One run is not a verdict. Stop only when a pass
-# exits 0 AND changed nothing. SGLang gates every PR on the same hooks, so a
-# two-second local run here saves a CI round trip.
+# isort, ruff --fix, ruff-format and trailing-whitespace can rewrite files before
+# returning nonzero. A valid pass exits 0 and changes nothing. Try up to four passes;
+# the final status alone does not establish that a clean-pass verdict was reached.
+# SGLang runs the same hooks on PRs.
 #
-# Both hooks are installed -- a commit-only hook still lets an amended branch out
-# the door. Scoped with --files (the branch's own files vs MAIN), never
-# --all-files, which would reformat the whole repo and bury the real change.
+# Install commit and pre-push hooks. Scope checks with --files to this branch's
+# changes versus MAIN; --all-files would reformat unrelated code.
 #
-# Rewrites are folded with `git commit --amend --no-edit` (preserves message AND
-# author), not stacked as a "fix lint" commit.
+# Fold rewrites into HEAD with `git commit --amend --no-edit`, preserving message
+# and author instead of adding a separate lint-fix commit.
 #
-# NOTE: this only runs the Python-side hooks on a Python change. clippy/rustfmt
-# fire on .rs files -- and on a NEW branch the pre-push hook checks a COMMIT RANGE
-# that can include other people's Rust commits. Install the Rust toolchain before
-# pushing a new branch even for a Python-only change. See $AKAO_REPO_ROOT/skills/worker/SKILL.md.
+# Python-only files trigger Python hooks here. A new branch's pre-push commit
+# range can also include others' .rs files and trigger clippy/rustfmt. Install Rust
+# before pushing a new branch, even for Python-only work.
+# See $AKAO_REPO_ROOT/skills/worker/SKILL.md.
 set -eu
 WT="${WT:?set WT to the repo path}"
 MAIN="${MAIN:-origin/main}"
 cd "$WT"
 
-# --- identity guard -----------------------------------------------------------
-# akao init gives each container a fresh home with no git identity, so git silently
-# commits as root <root@...>, which is what lands on the fork and the PR.
+# Reject unset or root/localdomain email identity. Fresh container homes otherwise
+# risk root-authored commits on the fork and PR.
 EMAIL="$(git config user.email || true)"
 if [ -z "$EMAIL" ] || printf '%s' "$EMAIL" | grep -qiE '^root@|localdomain'; then
   echo "!! git identity is unset or root ($EMAIL). Set it before committing:"

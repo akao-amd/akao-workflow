@@ -1,53 +1,48 @@
-# Converted 2026-10-09 from the sglang-dev skill's (retired in ww42) profile gpt-oss-120b (comments verbatim).
+# Converted 2026-10-09 from the sglang-dev skill's profile gpt-oss-120b (skill retired in ww42).
 #
-# gpt-oss-120b, default recipe (tuned): aiter unified attention + paged KV + small prefill chunks.
+# Original tuned gfx1250 default: aiter unified attention + paged KV + small prefill chunks.
 #
-# The default for throughput work on gfx1250. The STOCK recipe now lives at
-# `gpt-oss-120b/legacy_before_1008` (byte-identical to the pre-1008 base) -- that is the arm
-# to measure against; do not "improve" it, several results depend on it being the shipped
-# configuration.
+# The stock control is `gpt-oss-120b/legacy_before_1008` (recipe byte-identical to the
+# pre-1008 base). Keep that control unchanged: historical comparisons depend on it.
 #
 # Measured on GPU 3 (gfx1250), one GPU, AMD Quark W4A8 checkpoint, sglang ba94488b42.
 # Evidence: ww41 0003_continue_opt (discovery), 0004_sweep (8k/1k three-recipe sweep),
 # 0005_benchmark_2_sets (full ladders at both shape extremes + kernel traces).
 #
 # ---------------------------------------------------------------------------------------
-# What it is worth, stated at its operating point
+# Historical measurements at their stated operating points
 #
 #   ISL 70000 / OSL 300, vs stock, concurrency 4 ............ 5.40x  (16.7 -> 90.2 tok/s)
 #       reproduced in 0005 on a separate server instance at 89.4 tok/s (5.35x).
 #   ISL  8192 / OSL 1024, vs stock, concurrency 4 -> 64 ..... 1.61x -> 2.54x
 #
-# The 5.40x is a CONCURRENCY-4 NUMBER and must not be quoted bare. 0005 measured the full
-# 70k ladder and it is essentially flat -- the machine is prefill-bound there, so extra
-# concurrency buys queueing, not throughput:
+# Quote 5.40x only with concurrency 4. In 0005 the full 70k ladder was nearly flat:
+# prefill-bound throughput gained little from extra concurrency, which mostly added queueing.
 #
 #   70000/300   conc   4     8     16    32    64      (tuned, isolated, 2 warm samples/pt)
 #               tok/s  89.4  93.4  96.5  78.9  98.6    -> 1.10x across 16x concurrency
 #
-# conc=32 is the one soft point (two samples 14.8% apart); treat it as 73-85, not as a dip.
+# conc=32 is uncertain (two samples 14.8% apart): treat it as 73-85, not a confirmed dip.
 #
-# Short context is a real strength, not a weakness:
+# Short-context throughput also scaled with concurrency:
 #
 #   1024/1024   conc   4      8       16      32      64   (4 warm samples/pt, <=3.2% spread)
 #               tok/s  871.7  1204.7  1715.5  2601.2  3775.6  -> 4.33x, still climbing at 64
 #
-# TREAT THE 1024/1024 ROW AS A LOWER BOUND. 0006 re-ran conc=8 on a later server instance,
-# same flags, and measured 1428.6-1433.3 tok/s -- +18.6% on byte-identical work (same 80
-# requests, same 73,743 input / 73,303 generated tokens; only duration differed, 60.5s vs
-# 51.3s). Cause NOT established. Ruled out: GPU thermal/clock state, and the GSM8K gate
-# having run first. Leading hypothesis is JIT/autotune cache state -- 0005's short arm was
-# the first workload after a container restart. Consistent with that, the 70k row above
-# reproduced across two containers to 0.2%, and 70k is memory-movement-bound where kernel
-# autotuning barely matters. Not retested at other concurrencies; see 0006_ref_recipe.
+# Treat 1024/1024 as a lower bound. On a later server with the same flags, 0006 measured
+# conc=8 at 1428.6-1433.3 tok/s (+18.6%) for identical work: 80 requests, 73,743 input /
+# 73,303 generated tokens, 60.5s vs 51.3s. Cause unresolved; thermal/clock state and a
+# preceding GSM8K gate were ruled out. JIT/autotune state was the leading hypothesis:
+# 0005's short arm ran first after a container restart, while the memory-movement-bound
+# 70k row reproduced across two containers to 0.2%. Other concurrencies were not retested;
+# see 0006_ref_recipe.
 #
 # That retires 0002_implement's "aiter is worse at short context" claim, which was true of
 # aiter at page 1 only -- not of this recipe.
 #
-# Accuracy: GSM8K 0.9583-0.9651 across every arm ever measured here, tuned included
-# (0.9606 / 0.9628 / 0.9651). No configuration trades accuracy for throughput.
-# CAVEAT: every gate is GSM8K at ~147-token prompts. It cannot see a 70k-context
-# regression. "Accuracy-neutral" means "no regression detected", not "verified long".
+# Accuracy: GSM8K 0.9583-0.9651 across the measured arms, including the tuned recipe
+# (0.9606 / 0.9628 / 0.9651). No regression was detected, but the ~147-token prompts
+# cannot establish accuracy at 70k context.
 #
 # ---------------------------------------------------------------------------------------
 # Why each flag is here

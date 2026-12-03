@@ -72,10 +72,9 @@ SGLANG_GFX1250_W4A8_KERNEL_GATHER = "1"
 SGLANG_LM_HEAD_AITER_TGEMM = "1"
 
 # gpt-oss-120b/best at TP2.  Created 2026-10-16 for ww42 1016_new_mc_hammer_rocm101, task 5109.
-# Derived from gpt-oss-120b/best the way gpt-oss-120b/tp2 is derived from base: the same recipe
-# (inherited via extends: base's flags + best's env), with the tp pin 1 -> 2 and tp2's
-# --disable-custom-all-reduce.  best inherits base's tp = 1, so a plan giving it two GPUs is
-# rejected; hence this child profile.
+# Keeps base's flags and best's env; changes tp from 1 to 2 and adds the
+# --disable-custom-all-reduce workaround from gpt-oss-120b/tp2. Two-GPU plans need this
+# variant because the top-level recipe pins tp 1.
 # Stands alone like best: on stock aiter/SGLang its switches are inert (base at TP2 without
 # HIP_FORCE_DEV_KERNARG=0); on trees that implement them, the full best recipe at TP2.  Which one
 # ran: see best.toml.

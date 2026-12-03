@@ -1,11 +1,15 @@
 # oaka — worker reference
 
-This directory of the akao-workflow repo is both oaka's source and its **library**: every
-worker has its own clone of the repo (`$AKAO_REPO_ROOT`, default `/root/akao-workflow`), and
-`akao init` puts the static `bin/oaka` (built by the post-commit hook, git-ignored) beside
-it and links it onto PATH.  This file says what oaka does; the rules an agent follows when using it (what never to
-hand-write, when to stop and ask) are in the worker skill, `$AKAO_REPO_ROOT/skills/worker/SKILL.md`
-(the worker's clone of akao-workflow, which `akao init` ships).
+This directory contains oaka's source and **library**. Each worker container has
+its own akao-workflow clone (`$AKAO_REPO_ROOT`, default `/root/akao-workflow`).
+`akao init` delivers the hook-built, git-ignored static `oaka/bin/oaka` and links
+it onto PATH.
+
+This reference covers commands, generated artifacts and field semantics. The
+[worker procedure](../skills/worker/SKILL.md#servers-benchmarks-other-revisions-a-b-a-bisect--oaka)
+defines agent responsibilities, including what not to hand-write and when to ask.
+[Shared rules](../CLAUDE.md#where-you-are) define artifact ownership and layout;
+[developer invariants](../DEVELOPMENT.md#oaka-invariants) govern implementation changes.
 
 ```
 $AKAO_REPO_ROOT/oaka/
@@ -17,7 +21,8 @@ $AKAO_REPO_ROOT/oaka/
 
 ## Workflow
 
-In a Work Directory (or anywhere with `-C <dir>`):
+A **Work Directory** holds `plan.toml` and its generated scripts, logs and results.
+Run commands there, or select it with `-C <dir>`:
 
 ```bash
 oaka draft --profile <model>/<recipe> --gpus 6,7 --client gsm8k --client fixed-seq [--stack sglang]
@@ -33,39 +38,69 @@ oaka draft --suite <s> --profile <model>/<recipe> --gpus 4,5 [--thinking] [--por
                 # one plan per layout: <dir>/<layout>/plan.toml (see Suites)
 ```
 
-- `draft` pre-fills from the hints and the machine (GPU arch, fitting profiles, models
-  under `/model`).  One server gets all `--gpus`; several take their pinned `tp` (or 1) each,
-  in order.  Each `--client` is added for every server; each `--stack` adds a
-  `[stack.<package>]` block (`<package>@<commit>` fills in its commit).  `--thinking` sets
-  the gsm8k clients' `thinking` (reasoning models such as gpt-oss).
-- Work in a numbered task dir under the worker's artifact root (`$AKAO_ARTIFACT_ROOT`, pinned
-  by `akao init`): `check` warns when the Work Directory is outside it, or is the root itself.
-- `check --json` prints `{"ok": true, "machine", "servers", "clients", "stack", "vary",
-  "warnings"}` (each server with its `engine`), or `{"ok": false, "error"}` (exit 1); `doctor --json` prints
-  `{"ok", "checks": [{"status": ok|warn|fail, "check", "detail"}]}`.  Same exit codes as
-  without `--json`.
-- `compile` writes into `scripts/`, and removes scripts an earlier compile wrote that the
-  plan no longer has.  Do not edit `scripts/`: change the plan and recompile, or copy a
-  script to experiment.
+- `draft` uses supplied hints and detected machine data: GPU architecture,
+  compatible profiles and models under `/model`. A single server gets all
+  `--gpus`; multiple servers take their pinned `tp` (or 1) GPUs each, in order.
+  Each `--client` applies to every server. Each `--stack` adds a
+  `[stack.<package>]` block; `<package>@<commit>` also sets its commit.
+  `--thinking` sets gsm8k clients' `thinking` for reasoning models such as gpt-oss.
+- Use a numbered task directory under the worker's artifact root
+  (`AKAO_ARTIFACT_ROOT`, pinned by `akao init`). `check` warns if the Work
+  Directory is outside that root or is the root itself.
+- `check --json` returns `ok: true` with `machine`, `servers`, `clients`, `stack`,
+  `vary` and `warnings`; every server includes `engine`. Failure returns
+  `ok: false` and `error` with exit 1. `doctor --json` returns `ok` and `checks`;
+  each check has `status` (`ok`, `warn` or `fail`), `check` and `detail`.
+  JSON mode preserves the normal exit codes.
+- `compile` writes `scripts/` and removes previously generated scripts no longer
+  needed by the plan. Do not edit generated scripts: change the plan and
+  recompile, or copy a script for an experiment.
 
-  | Script | Does |
-  |---|---|
-  | `server_<name>.sh` | one server (for a PD profile: `server_<name>.prefill<i>.sh`, `server_<name>.decode<i>.sh` and `server_<name>.router.sh`; see Prefill-decode disaggregation), in the foreground, on empty compile caches of its own: `TRITON_CACHE_DIR`, `XDG_CACHE_HOME` and the engine's (SGLang `SGLANG_CACHE_DIR`, vllm `VLLM_CACHE_ROOT`) emptied at every start, under `<artifact root>/misc/<the plan dir's path under the root>/cache_<name>/` (built intermediates stay out of the task dir; outside a root or without `$AKAO_ARTIFACT_ROOT`: the step's `logs/cache_<name>/`), removed when `step.sh` stops the servers unless the plan says `keep_caches = true` (e.g. to scan the kernels a server built).  The plan's or profile's env may point any of them elsewhere, e.g. to a shared warm cache |
-  | `client_<NN>_<kind>_<server>.sh` | one client against its running server |
-  | `step.sh [<label>]` | one measurement: start every server, wait until it is ready (SGLang: its ready line; vllm, ATOM: `GET /health` answers 200; a PD router, started after its servers: a one-token `POST /generate` through it answers 200; a crash marker, exit or 30 min timeout of it or of any server started before fails it), the clients in plan order, stop the servers (also on failure and Ctrl-C) |
-  | `server_processes.py` | stdlib server ownership helper used by `step.sh`: records leader PID/start/UID/session/group before exec, TERM only the validated leader, then after 60 s KILL surviving owned group members through pidfds, including children of a dead leader, and allows 60 s more for them to go (at most 120 s in all; survivors are named). Requires Linux Python pidfd APIs (`oaka doctor`: `pidfd`); unknown ownership fails the step and retains caches and `logs/.server_ownership.*` |
-  | `run_all.sh` | the whole plan; what `oaka run` executes |
-  | `stack.sh`, `install_<package>.sh` | plans with `[stack]`: install and verify the stack |
-  | `bisect_step.sh`, `metrics.py` | plans whose stack varies: one bisect step; the numbers of a step |
+### Generated scripts
 
-- Output: `logs/`, `results/<NN>_<kind>_<server>/`; a labeled step uses `logs/<label>/` and
-  `results/<label>/` (emptied first).  Rerunning overwrites same-named points; `fixed-seq`
-  writes `summary.csv` for the points of that run, one row per point: its first run
-  (see Plan).  Every repeat's JSON and log stay next to it.
-- Exit codes of `run_all.sh`/`step.sh`: 0 ok, 3 a gate failed (gsm8k score or fixed-seq
-  throughput below its minimum), 2 the stack did not install, 1 anything else, 130 Ctrl-C.
-  A plan run per revision exits 1 when any step failed; a bisect exits 0 when it named a
-  single first bad commit.
+| Script | Purpose |
+|---|---|
+| `server_<name>.sh` | Run one foreground server with its own compile caches. A [PD profile](#prefill-decode-disaggregation) instead produces `server_<name>.prefill<i>.sh`, `server_<name>.decode<i>.sh` and `server_<name>.router.sh`. |
+| `client_<NN>_<kind>_<server>.sh` | Run one client against its running server. |
+| `step.sh [<label>]` | Start servers, wait for readiness, run clients in plan order, then stop servers, including on failure or Ctrl-C. |
+| `server_processes.py` | Stdlib ownership helper for `step.sh`; validate process identities and signal owned processes through Linux pidfds. |
+| `run_all.sh` | Execute the complete plan; this is what `oaka run` executes. |
+| `stack.sh`, `install_<package>.sh` | Install and verify packages for plans with `[stack]`. |
+| `bisect_step.sh`, `metrics.py` | Support varying-stack plans: execute a bisect step and extract step metrics. |
+
+Server startup empties `TRITON_CACHE_DIR`, `XDG_CACHE_HOME` and the engine cache
+(SGLang's `SGLANG_CACHE_DIR`, vllm's `VLLM_CACHE_ROOT`). Their default location is
+`<artifact root>/misc/<plan directory's path under the root>/cache_<name>/`,
+keeping built intermediates out of task directories. Outside the artifact root,
+or without `AKAO_ARTIFACT_ROOT`, use the step's `logs/cache_<name>/`.
+`step.sh` removes caches after stopping servers unless `keep_caches = true`,
+for example to inspect generated kernels. Plan or profile environment entries
+can redirect caches, including to a shared warm cache.
+
+Readiness means SGLang's ready log line, HTTP 200 from `GET /health` for vllm/ATOM,
+or HTTP 200 from a one-token `POST /generate` through a PD router. Routers start
+after their servers. A crash marker, exit or 30-minute startup timeout in the
+component being awaited or a previously started server fails the step.
+
+Before server exec, the ownership helper records the leader's PID, start time,
+UID, session and group. It sends TERM only to the validated leader, then KILL
+after 60 s to surviving owned group members, including children of a dead leader.
+It allows up to 60 s more for exit: 120 s total, with survivors named. Linux
+Python pidfd APIs are required (`oaka doctor`'s `pidfd` check). Unknown ownership
+fails the step and retains caches and `logs/.server_ownership.*`.
+
+### Output and exit codes
+
+Output goes to `logs/` and `results/<NN>_<kind>_<server>/`. A labeled step uses
+`logs/<label>/` and `results/<label>/`, emptied before that step. Reruns overwrite
+same-named points. A fixed-seq client's `summary.csv` has one row per point from
+that run, using its [first repeat](#fixed-sequence-throughput); every repeat's
+JSON and log remain beside it.
+
+`run_all.sh`/`step.sh` exit codes are 0 for success, 3 for a failed gate (gsm8k
+score or fixed-seq throughput below its minimum), 2 for stack-install failure,
+1 for other failures, and 130 for Ctrl-C. A per-revision plan exits 1 if any
+step failed; a bisect exits 0 when it identifies a single first bad commit.
 
 ## Plan (`plan.toml`)
 
@@ -115,71 +150,102 @@ tree = "/2026/ww44/me/repos/sglang/kv_sweep"
 commit = "aa5551d9b6"
 ```
 
-The client policy is fixed; the plan only picks what is meant to vary:
-- `fixed-seq` runs InferenceX's own `python3 -m infx.bench fixed-seq point` (backend `vllm`,
-  tokenizer = model path, model = the served name; 10 prompts per concurrency).  Warmups,
-  `--ignore-eos`, request rate and percentiles are InferenceX's.  Each point runs `repeats`
-  times (default 1) back to back on the same server, and **the first run is the point's
-  number**: `summary.csv`, the gate and `compare.csv` take it, never a later run, an average
-  or a median.  It is the window InferenceX publishes (one scored burst after its in-client
-  warmup, a full prefill), the same workload on every box.  A later run is raw data only, and
-  not one comparable measurement: with SGLang's prefix (radix) cache on it re-sends run 1's
-  seeded prompts and skips most of their prefill (ww43 m12-33: up to 4x at 70000/300); with
-  the cache off it runs on kernels run 1 compiled (ww43 h13-17: 14-44% faster at conc 4).
-- `gsm8k` runs `sgl-eval run gsm8k` with temperature 1.0, top-p 1.0, seed 42, 8192 max
-  tokens, 64 threads.
+Client policy is fixed; the plan exposes only supported variations.
 
-Clients run one after another, in plan order.  To measure servers under each other's load
-(two TP1 servers on one box, each with its own client), give their fixed-seq clients the
-same `lockstep` name: `step.sh` runs them at the same time, where the first of them stands
-in the plan, and every run of every point starts on all of them together (a client waits
-in `logs/lockstep_<name>/` for the others; a fast server idles until the slow one's run
-ends).  They need the same `isl_osl`, `conc` and `repeats`, one client per server.  When
-one fails, the others stop before their next run.  Each client keeps its own results and
-`summary.csv`, and `step.sh` adds `results/lockstep_<name>/summary.csv`: per point the
-row of the slowest server (lowest output tok/s of its first run), the number each server of
-the lockstep can be counted on for.  Run by hand, a client script does not wait.
+### Fixed-sequence throughput
 
-A `trace` client captures SGLang GPU traces (Chrome/Perfetto, one file per TP rank) of each
-of its points' steady state; the capture practice is fixed policy, like fixed-seq's client
-(the worker skill's "Profiling" gives the reasons):
-- oaka sets `SGLANG_PROFILE_V2=1` on the server (profiler V2 captures by stage; v1 ignores the
-  stage and overwrites prefill traces), and `SGLANG_ADMIN_API_KEY=oaka-trace-local`, which the
-  driver and probe send as `Authorization: Bearer` (SGLang since sgl-project/sglang#52929 answers
-  `/start_profile` with 403 without an admin key; a fixed local value, not a credential).  Only
-  SGLang servers; a plan or profile setting another value of either is refused.  Fixed-seq numbers from the same server are flagged by `check`:
-  a trace's own warm run is its point's number.
-- First, once per client, `scripts/trace_probe.py` checks the profiler's rules on the live
-  server with throwaway requests (a capture ends at the next change of stage; `num_steps` 9
-  records 10 steps) and that its traces hold GPU kernels: on torch 2.12 / ROCm 10.1 they hold
-  CPU events only unless SGLang carries sgl-project/sglang#44292.  When a check fails, the
-  client stops before any run (exit 1).
-- Per point: a warm run (InferenceX's fixed-seq point, as compiled; 10 prompts per
-  concurrency), then up to 3 profiled passes (`scripts/trace_point.py`), each after
-  `POST /flush_cache`.  A pass runs InferenceX's own client with `--profile`; its hook marks
-  the end of the warm-ups, and from 50% to 85% of the measured requests done, captures are
-  armed one at a time: decode until one holds 10 `DECODE` steps (the plan's `decode_steps`) at `bs = conc`, then
-  prefill until the captures hold 10 `EXTEND` steps (`prefill_steps`; with 0 no prefill capture is armed, by the
-  probe either: its prefill check A is skipped).  A capture still armed at the end is
-  fired on a throwaway request and not used.
-- `off_spec = { skip_warm = true }` (trace only; the only `off_spec` a trace takes) skips the
-  warm run: the probe, flushes and capture policy stay, the point dir is `<point>_OFFSPEC` and has
-  no `warm.json`, so there is no number to quote.  For hang hunts and long contexts (a 1M-token
-  point's warm run takes hours).
-- Results: `<client>/<point>/warm.json` (the number to quote: profiled passes stall the
-  scheduler), `traces/`, `pass<N>/` (the profiled client's result and log), `state.json`
-  (each capture: files, steps, bs, toks, used or not), `record.json` (every event, with the
-  completion count); `<client>/probe/` and `captures.csv` across points.  Exit 3 when a
-  point is still incomplete after the last pass (the other points still run).
-- `oaka doctor`'s `trace` line says whether this InferenceX still has what the driver
-  wraps (`fixed_seq.Point`/`client_argv`, `ASYNC_REQUEST_FUNCS`, the `--profile` hook).
+`fixed-seq` runs InferenceX's `python3 -m infx.bench fixed-seq point` with backend
+`vllm`, tokenizer set to the model path, model set to the served name, and
+10 prompts per concurrency. Warmups, `--ignore-eos`, request rate and percentiles
+follow InferenceX policy.
+
+Each point runs `repeats` times (default 1), consecutively on the same server.
+**The first run is the reported measurement** in `summary.csv`, the gate and
+`compare.csv`; never substitute a later repeat, average or median. It matches
+InferenceX's published window: one scored burst after in-client warmup, including
+full prefill.
+
+Later repeats remain raw data because their cache state differs. In 2026-ww43
+on m12-33, SGLang's prefix/radix cache reused run 1's seeded prompts and skipped
+most prefill, producing up to 4x throughput at 70000/300. With prefix caching
+off, h13-17's later repeats were still 14–44% faster at concurrency 4 because
+run 1 had compiled kernels. These are historical observations, not universal ratios.
+
+### Accuracy gate
+
+`gsm8k` runs `sgl-eval run gsm8k` with temperature 1.0, top-p 1.0, seed 42,
+8192 maximum tokens and 64 threads.
+
+### Lockstep clients
+
+Clients normally run sequentially in plan order. To measure concurrent server
+load, such as two TP1 servers on one remote host, give their fixed-seq clients
+the same `lockstep` name. At the first such client's position in the plan,
+`step.sh` starts the group together and synchronizes every repeat of every point.
+Clients wait in `logs/lockstep_<name>/`; a faster server idles until the slowest
+run ends.
+
+Use one client per server with identical `isl_osl`, `conc` and `repeats`.
+If one fails, the others stop before their next run. Each retains its own
+results and `summary.csv`. The additional
+`results/lockstep_<name>/summary.csv` contains, per point, the slowest server's
+row (lowest first-run output tok/s), representing throughput every server in
+that group sustained. A client script run directly does not synchronize.
+
+### GPU traces
+
+A `trace` client captures steady-state SGLang GPU traces for Chrome/Perfetto,
+one file per TP rank. Capture policy is fixed; the
+[profiling procedure](../skills/worker/profiling.md#standard-capture)
+explains its rationale and verification.
+
+- Only SGLang servers are supported. oaka sets `SGLANG_PROFILE_V2=1` so captures
+  respect stages; v1 ignores stages and can overwrite prefill traces. It also
+  sets `SGLANG_ADMIN_API_KEY=oaka-trace-local`, sent by the driver and probe as
+  `Authorization: Bearer`. Since
+  [SGLang change 52929](https://github.com/sgl-project/sglang/pull/52929),
+  `/start_profile` returns 403 without an admin key. This fixed local value is
+  not a credential. Conflicting plan/profile values for either variable are
+  rejected. `check` flags fixed-seq measurements from the same server; use the
+  trace client's own warm run as its reported throughput.
+- Once per client, `scripts/trace_probe.py` checks live profiler behavior using
+  throwaway requests: captures end at the next stage change, `num_steps = 9`
+  records 10 steps, and traces contain GPU kernels. On torch 2.12 / ROCm 10.1,
+  traces contain CPU events only unless SGLang includes
+  [change 44292](https://github.com/sgl-project/sglang/pull/44292) (seen 2026-ww43). Probe failure
+  stops the client before any benchmark run (exit 1).
+- Each point gets a warm run of the compiled InferenceX fixed-seq point
+  (10 prompts per concurrency), then up to three profiled passes driven by
+  `scripts/trace_point.py`, each preceded by `POST /flush_cache`. Passes use
+  InferenceX's client with `--profile`; its hook marks the end of warmups.
+  Captures are armed one at a time while 50–85% of measured requests are complete.
+  First obtain one clean decode capture with `decode_steps` `DECODE` steps
+  (default 10) at `bs = conc`; then collect `prefill_steps` `EXTEND` steps
+  in total (default 10). With `prefill_steps = 0`, neither the passes nor the
+  probe arm prefill captures; probe prefill check A is skipped. Any capture
+  still armed at burst end is triggered by a throwaway request and marked unused.
+- The only trace `off_spec`, `off_spec = { skip_warm = true }`, skips the warm
+  run but preserves probing, flushing and capture policy. Results use
+  `<point>_OFFSPEC` and contain no `warm.json`, so no throughput measurement
+  is available. This supports hang investigations and long contexts; the
+  2026-11-30 1M-token investigation recorded a warm run taking about two hours.
+- Point artifacts are `<client>/<point>/warm.json` (the throughput to quote),
+  `traces/`, `pass<N>/` (profiled results/logs), `state.json` (capture files,
+  steps, bs, toks and whether used), and `record.json` (events with completion
+  counts). Client-level artifacts include `<client>/probe/` and `captures.csv`
+  across points. Profiled passes stall the scheduler; their throughput is not
+  the point's measurement. An incomplete point after the final pass gives
+  exit 3, while remaining points still run.
+- `oaka doctor`'s `trace` check verifies the InferenceX interfaces used by the
+  driver: `fixed_seq.Point`/`client_argv`, `ASYNC_REQUEST_FUNCS` and the
+  `--profile` hook.
 
 ## Stack (`[stack.<package>]`, `stacks.toml`)
 
-The stack is the source of the Python packages the servers import.  The container has one
-venv, so the stack is plan-wide and changing it changes it for every process in the
-container; `stack.sh` refuses while a server (SGLang, vllm, ATOM) is running.  Packages the
-plan does not name keep what the container has.
+The **stack** selects the source trees of Python packages imported by servers.
+The worker container has one venv: stack changes are plan-wide and affect every
+process in that container. `stack.sh` refuses to run while a SGLang, vllm or
+ATOM server is running. Packages omitted from the plan remain unchanged.
 
 ```toml
 [stack.sglang]
@@ -192,50 +258,72 @@ commit = "aa5551d9b6"     # install this revision.  No commit: the tree as it is
                           # Default: before-install for bisect, never otherwise
 ```
 
-Keep the tree where every checkout lives, `$AKAO_ARTIFACT_ROOT/repos/<pkg>/<purpose>` (`oaka
-draft` uses the task's name, the task dir's without its number, so a task's plans share one
-tree), never in a task dir, which holds what a person reads (CLAUDE.md, "Where you are").
-Commit what you change in it on a branch: `stack.sh` refuses to check out over modified
-tracked files.  The root is the worker's own, so the worktree, registered in its container's
-checkout, collides with no other worker's.
+Keep stack trees at `$AKAO_ARTIFACT_ROOT/repos/<pkg>/<purpose>`, following the
+[shared artifact layout](../CLAUDE.md#where-you-are), not inside task directories.
+`oaka draft` uses the task name without its numeric prefix as `<purpose>` so
+plans in one task share a tree. Commit edits on a branch: `stack.sh` refuses
+to check out a revision over modified tracked files. The worktree is registered
+in the container's checkout and lives under that worker's own root.
 
-One of `commit`/`commits`/`bisect`, and only one package may vary.  The tree may not be the
-repo itself (the image's checkout is dirty with build edits); revisions are not fetched,
-so an unknown one fails with a hint to `git fetch`.
+Specify at most one of `commit`, `commits` and `bisect`; omitting all three
+installs an existing tree as it is. Creating a missing tree requires a revision.
+Only one package may vary across steps (`commits` or `bisect`). The tree cannot
+be the source repo itself because image checkouts carry build edits. Revisions
+are never fetched; an unknown revision fails with a `git fetch` hint.
 
-What `stack.sh` does per package, in stacks.toml order: create the tree if needed; refuse a
-checkout when a tracked file is modified (commit or stash it, or drop `commit` to install
-the tree as it is); clean, or list the caches it keeps; run `install_<package>.sh` in the
-tree; put back the `restore` files the recipe edits in place (also on failure and Ctrl-C);
-verify that the tree is still at the commit and that `import <module>` resolves inside
-it.  It always installs; there is no "already installed" shortcut.
+For each package, in `stacks.toml` order, `stack.sh`:
+1. Creates the worktree if needed and refuses a revision checkout over modified
+   tracked files. Commit/stash them, or omit `commit` to install the current tree.
+2. Cleans selected caches, or lists the caches retained.
+3. Runs `install_<package>.sh` in the tree.
+4. Restores files listed in `restore`, including on failure and Ctrl-C.
+5. Verifies the requested git commit and that `import <module>` resolves inside
+   the tree.
 
-**Running the plan per revision** (`commits`): each step installs one revision and runs
-`step.sh <n>_<sha>`; a failed step is recorded and the next one still runs.  At the end
-`results/compare.csv` (also printed) lists every gsm8k score and fixed-seq number per step.
-**A-B-A** answers "did commit B change the numbers?": `commits = [A, B, A]` with
-`clean = "never"`.  The table adds B/A1 (the effect) and A2/A1, which must come back to ~1,
-or something survived the swap (a JIT cache, an install).  Trust B/A1 only when it is
-larger than the noise: 1-2% is run-to-run spread (ww42: B/A1 = 1.014 between two commits
-that differ only in diffusion code); more repeats only warm the server longer, so confirm a
-small effect with more steps (A-B-A-B-A).  Every server compiles its kernels while it is
-measured (ww42: 666 vs 730 tok/s on identical code between a cold and a warm server); each
-starts on empty caches and reports a warmed run, so every step pays that alike.
+Installation always runs; there is no "already installed" shortcut.
 
-**Bisect** answers "which commit regressed?" (`bisect = { good, bad }`).  The journey:
-(1) the good and bad commits come from the two runs' server logs (`[server ...] pip` lines);
-(2) measure both ends with a `commits` plan on one cheap, high-contrast point;
-(3) bisect with a gate set at the midpoint of the two ends — a fixed-seq
-`min_output_tok_s`, or a gsm8k client (`min_score`) for an accuracy regression;
-(4) confirm the culprit X with `commits = ["X^", "X", "X^"]`.  `run_all.sh` installs the
-bad end (creating the tree), runs `git bisect run scripts/bisect_step.sh`, and per commit
-`bisect_step.sh` answers good (gates passed), bad (a gate failed) or skip (install, server
-or client failed: never a false verdict).  Every commit's numbers go to
-`results/bisect/bisect.csv` (if they cannot be written, the bisect stops), git's log to `results/bisect/bisect.log`.  At the end the tree
-is reset and reinstalled as it is, so the venv matches it again (after Ctrl-C it prints the
-command instead).
+### Revision comparisons
 
-`stacks.toml` in the library names each package:
+With `commits`, each step installs one revision and runs `step.sh <n>_<sha>`.
+Failed steps are recorded without skipping later revisions. At the end,
+`results/compare.csv` is printed and records each step's gsm8k scores and
+first-run fixed-seq measurements.
+
+An **A-B-A comparison**, `commits = [A, B, A]` with `clean = "never"`, tests
+whether B changes the measurement. The table adds B/A1 (the effect) and A2/A1
+(the return control). A2/A1 should return to about 1; otherwise investigate
+state retained across the swap, such as a JIT cache or installation.
+Trust B/A1 only when it exceeds run-to-run noise (about 1–2%; 2026-ww42:
+B/A1 = 1.014 between commits differing only in diffusion code). Use more steps
+(A-B-A-B-A) to confirm a small effect, not extra within-server repeats that
+further warm caches.
+
+Identical code also produced 666 versus 730 tok/s on cold versus warm servers.
+Servers can compile kernels during measurement; each step starts with empty compile caches
+and uses InferenceX's in-client warmup so this cost is treated consistently.
+
+### Bisect
+
+`bisect = { good, bad }` identifies the first regressing commit:
+1. Get endpoint commits from the two runs' server logs (`[server ...] pip` lines).
+2. Measure both endpoints with a `commits` plan using one inexpensive,
+   high-contrast point.
+3. Set a gate midway between their measurements: fixed-seq `min_output_tok_s`,
+   or gsm8k `min_score` for an accuracy regression.
+4. Confirm candidate X with `commits = ["X^", "X", "X^"]`.
+
+`run_all.sh` first installs the bad endpoint, creating the tree, then runs
+`git bisect run scripts/bisect_step.sh`. Each step reports good when gates pass,
+bad when a gate fails, or skip when installation, server startup or a client
+fails; infrastructure failures are not regression verdicts. Measurements go to
+`results/bisect/bisect.csv`; inability to write them stops the bisect. Git's log
+goes to `results/bisect/bisect.log`. At completion, the bisect is reset and the
+resulting tree reinstalled so the venv matches it. After Ctrl-C, the recovery
+command is printed instead.
+
+### Package recipes
+
+The library's `stacks.toml` defines each package:
 
 ```toml
 # provenance and lessons as comments, as in profiles
@@ -260,37 +348,44 @@ tree = ["**/__pycache__"]          # globs in the tree; only paths git ignores, 
                                    # tracked file inside, are removed
 ```
 
-Install mechanics that must happen on every install (purging stale eggs, moving a shadowing
-directory aside) belong in `install`, not in `clean`.  Packages install in file order, which
-is dependency order: `triton`, `aiter` (built against the installed Triton), `sglang`.
+Operations required on every install, such as purging stale eggs or moving a
+shadowing directory, belong in `install`, not `clean`. File order is dependency
+order: `triton`, then `aiter` (built against that Triton), then `sglang`.
 
-A per-arch recipe is picked by the arch of the GPUs the plan uses; `oaka check` fails when
-there is none for it (e.g. `[stack.triton]` on gfx950), and `stack.sh` refuses when the
-image's `GPU_ARCH_LIST` (what it was built for) names another arch.
+Per-architecture recipes are selected by the plan's GPUs. `oaka check` fails if
+no recipe matches, such as `[stack.triton]` on gfx950. `stack.sh` also refuses
+an image whose `GPU_ARCH_LIST` names another architecture.
 
-- `sglang`: AOT `sgl_kernel` (rebuilt only when its sources change) + editable package.
-- `aiter`: a recipe for gfx942/gfx950 and one for gfx1250, as rocm.Dockerfile: submodules
-  borrowed from the image's checkout, `requirements.txt`, `build_ext --inplace` +
-  editable install; kernels JIT-build on first use into the tree, not prebuilt.  The image puts `/sgl-workspace/aiter` on PYTHONPATH (`/etc/bash.bashrc`),
-  which beats any install, hence `pythonpath = "."`.  The image's AITER patches are not
-  applied: commit what you need into your tree.
-- `triton`: gfx1250 only, a source build as its image does (gfx942/gfx950 images ship a
-  wheel and have no tree, hence no recipe).  Needs network; the image's version is recorded
-  in the package's state dir.
-- Caches cleaned before an install (`clean = "before-install"`): sglang `~/.cache`,
-  `~/.tilelang`; aiter `~/.aiter`, `~/.flydsl` and its JIT builds in the tree; triton
-  `~/.triton`, `~/.cache`; and `__pycache__` in every tree.
+- `sglang`: AOT `sgl_kernel`, rebuilt only when its sources change, plus an
+  editable package.
+- `aiter`: separate gfx942/gfx950 and gfx1250 recipes following
+  `rocm.Dockerfile`. Reuse submodules from the image checkout, install
+  `requirements.txt`, run `build_ext --inplace`, then install editable. Kernels
+  JIT-build into the tree on first use rather than being prebuilt. The image's
+  `/etc/bash.bashrc` adds `/sgl-workspace/aiter` to PYTHONPATH, overriding an
+  installed package, so `pythonpath = "."` puts the selected tree first.
+  Image AITER patches are not reapplied; commit required patches in your tree.
+- `triton`: gfx1250-only source build following its image. gfx942/gfx950 images
+  supply a wheel without a source tree, so no recipe is provided. The build
+  needs network access; the image's version is recorded in package state.
+- `clean = "before-install"` removes SGLang's `~/.cache` and `~/.tilelang`;
+  AITER's `~/.aiter`, `~/.flydsl` and in-tree JIT builds; Triton's `~/.triton`
+  and `~/.cache`; and `__pycache__` in every tree.
 
 ## Suites (`suites/<name>.toml`)
 
-A suite is a named benchmark matrix: which layouts (how servers sit on the GPUs), ISL/OSL pairs and
-concurrencies are measured, and the gsm8k gate, so that "the MI45x DPX standard suite" is the same
-runs on every box and for every recipe.  The profile says what is served; the suite, what is
-measured.  `oaka draft --suite <s> --profile <p> --gpus <...>` writes one ordinary plan per layout,
-`<dir>/<layout>/plan.toml`; check, compile and run each like any plan, one after another
-(`oaka -C <dir>/<layout> run`).  Per server: a gsm8k client (when the suite has a gate), then a
-fixed-seq client over all its points with the client policy above (run 1 is the number), or, with
-`client = "trace"`, a trace client (its capture practice above; such a plan is for traces, not numbers).
+A **suite** names a benchmark matrix: server/GPU layouts, ISL/OSL pairs,
+concurrencies and an optional gsm8k gate. A profile defines what is served;
+a suite defines what is measured, keeping named suites consistent across remote
+hosts and recipes.
+
+`oaka draft --suite <s> --profile <p> --gpus <...>` writes one ordinary plan per
+layout at `<dir>/<layout>/plan.toml`. Check, compile and run layouts sequentially
+with `oaka -C <dir>/<layout> run`. Each server gets gsm8k first when the suite
+defines a gate, then fixed-seq over its points under the
+[first-run policy](#fixed-sequence-throughput). With `client = "trace"`, it gets
+a [trace client](#gpu-traces) instead; that plan's purpose is trace collection,
+not a throughput sweep.
 
 ```toml
 # provenance and reasons as comments, as in profiles
@@ -324,36 +419,38 @@ lockstep = true                  # measure them together (their fixed-seq client
                                  # server that cannot hold the suite's concurrency in its KV cache)
 ```
 
-A layout whose servers need another variant of the measured recipe (TP2's all-reduce setting, a
-shape's context length, PD's `[pd]` table) names it: `variant = "tp2"` serves `<profile>:tp2`, and
-the draft fails, naming the table to add, when the profile has none.  (`profile_suffix = "-tp2"`,
-its old spelling, still works.)  `--port N` pins the servers' ports from N up (every layout reuses
-them; PD bootstrap ports are still picked); pin them when other workers share the box's network.
+A layout selects recipe-specific settings through a variant: for example,
+TP2's all-reduce flag, a shape's context length or PD's `[pd]` table.
+`variant = "tp2"` serves `<profile>:tp2`; draft fails with the missing table's
+name if it is absent. The legacy `profile_suffix = "-tp2"` remains supported.
+`--port N` assigns server ports from N upward, reusing them across layouts;
+PD bootstrap ports are still selected separately. Pin ports when workers share
+the remote host's network.
 
-| suite | layouts (on `--gpus 2k,2k+1`) | points |
+| Suite | Layouts (on `--gpus 2k,2k+1`) | Points and gate |
 |---|---|---|
 | `mi45x-dpx-standard` | `tp1` (first partition, sibling idle), `tp1x2` (TP1 on each, in lockstep), `tp2` (`<profile>:tp2`) | 1024/1024, 8192/1024, 70000/300 x conc 4, 8, 16, 32, 64; gsm8k 0.93 |
-| `mi45x-dpx-extra` | the standard's, + `pd1p1d` (TP1 prefill + TP1 decode, router; `<profile>:pd1p1d`) | the same |
-| `mi45x-dpx-ep` | the standard's, + `tp2ep2` (TP2 with `--ep-size 2`; `<profile>:tp2ep2`) | the same |
-| `trace-1101` | `tp1` (one GPU; on a DPX box give it `2k` and leave `2k+1` idle) | traces (`client = "trace"`) of 1024/1024 c64, 8192/1024 c64, 70000/300 c4; gsm8k 0.93 |
+| `mi45x-dpx-extra` | Standard layouts plus `pd1p1d` (TP1 prefill + TP1 decode, router; `<profile>:pd1p1d`) | Same points and gate as standard |
+| `mi45x-dpx-ep` | Standard layouts plus `tp2ep2` (TP2 with `--ep-size 2`; `<profile>:tp2ep2`) | Same points and gate as standard |
+| `trace-1101` | `tp1` (one GPU; on DPX select `2k`, leaving `2k+1` idle) | Traces (`client = "trace"`) of 1024/1024 c64, 8192/1024 c64, 70000/300 c4; gsm8k 0.93 |
 
 ## Profiles (`profiles/<model>/<recipe>.toml`)
 
-This library is the only home of server recipes (the former sglang-dev skill's profiles were
-converted into it); change recipes here, through `oaka profile save` or by hand.  It is
-tracked in git: a saved or edited profile is a change in your clone, kept by committing it
-(how a worker's commit reaches the console: `$AKAO_REPO_ROOT/CLAUDE.md`, "Fixing the tools").
+The library is the single source of server recipes; the former sglang-dev
+profiles were migrated here. Edit profiles directly or use `oaka profile save`.
+They are git-tracked changes in the worker's own clone; commit them and hand them
+back under the [tool-fix rules](../CLAUDE.md#fixing-the-tools).
 
-Named `<model>/<recipe>`; `<model>` alone means `<model>/base`; a variant of it (below) is
-`<model>/<recipe>:<variant>`.  A recipe imported from an InferenceX entry by a mirror worker is
-`<model>/infx-<entry>`, its per-point settings variants of it.  `<model>` is the model
-family as you call it (`gpt-oss-120b`), and the `model` field holds the actual path.
+Profile names are `<model>/<recipe>`, with `<model>` shorthand for
+`<model>/base`. A variant is `<model>/<recipe>:<variant>`. Mirror imports use
+`<model>/infx-<entry>` with variants for per-point server settings.
+`<model>` is the model family name, such as `gpt-oss-120b`; the `model` field
+contains the actual filesystem path.
 
-**A profile is self-contained.**  The library travels to every worker without the console's
-`ww*` directories or anything else, so a profile must not point outside the library:
-`extends` (another profile) is its only reference.  Write provenance and evidence into
-the file as `#` comments — where the flags came from, what they measured, why each is
-there.  An `origin` field is rejected for this reason.
+**Profiles are self-contained.** The library is delivered without the console's
+`ww*` directories. Its only profile reference is `extends`, resolving another
+library profile; no external provenance path is allowed. Record sources,
+measurements and reasons for flags as `#` comments. `origin` is rejected.
 
 ```toml
 # <what this recipe is, where it came from, what it measured, why each flag is here>
@@ -372,19 +469,23 @@ flag = true                # --flag; false drops an inherited flag
 key = 1                    # --key 1; a list gives --key v1 v2
 ```
 
-`NAME = false` removes the parent's `export NAME=...` from `server_<name>.sh`; it does not `unset`
-NAME.  The server then has whatever the environment oaka runs in has: in an image that exports
-the variable (e.g. `HIP_FORCE_DEV_KERNARG=1` in the gfx1250 sgl-dev images), the image's value.
-To measure a variable truly unset, start the run without it (`env -u NAME oaka run`).
+`NAME = false` removes an inherited `export NAME=...` from `server_<name>.sh`;
+it does not unset the variable. The server still inherits oaka's environment,
+including image defaults such as `HIP_FORCE_DEV_KERNARG=1` in gfx1250 sgl-dev
+images. To measure with the variable unset, use `env -u NAME oaka run`.
 
-The model, tp and port flags and `HIP_VISIBLE_DEVICES` (on NVIDIA `CUDA_VISIBLE_DEVICES`, with
-`CUDA_DEVICE_ORDER=PCI_BUS_ID`, so plan GPU n is nvidia-smi's GPU n) come from the plan and are rejected
-in profiles and plans (in every engine's spelling: `model-path`, `model`, `tp`, `tp-size`,
-`tensor-parallel-size`, `port`, `server-port`), and so is an abbreviation of one (argparse
-takes a prefix).  A flag name is letters, digits, `-`, `_` and `.`: no `=`, the value goes on
-the right.  `arch` and `description` are not inherited.
+oaka derives model, TP and port flags from plan fields. Do not supply them as
+profile or plan `[args]`, including engine aliases (`model-path`, `model`, `tp`,
+`tp-size`, `tensor-parallel-size`, `port`, `server-port`) or argparse prefixes.
+oaka also owns `HIP_VISIBLE_DEVICES`, or on NVIDIA `CUDA_VISIBLE_DEVICES` with
+`CUDA_DEVICE_ORDER=PCI_BUS_ID`, so plan GPU n matches nvidia-smi GPU n.
+Flag names contain only letters, digits, `-`, `_` and `.`; put values on the
+right of `=`, not inside the name. `arch` and `description` are not inherited
+through profile `extends`.
 
-**Engines.**  `engine` picks the server; the rest of the profile works the same for each:
+### Engines
+
+`engine` selects the server command; other profile behavior is shared:
 
 | `engine` | command | oaka adds | ready when |
 |---|---|---|---|
@@ -392,16 +493,19 @@ the right.  `arch` and `description` are not inherited.
 | `vllm` | `vllm serve` | `M --tensor-parallel-size N --port P` | `GET /health` answers 200 |
 | `atom` | `python3 -m atom.entrypoints.openai_server` | `--model M -tp N --server-port P` | `GET /health` answers 200 |
 
-`[args]` keys are written as long flags (`key = v` → `--key v`), so write a recipe's flags in
-their long form: ATOM's `--kv_cache_dtype fp8` as `kv_cache_dtype = "fp8"`, vllm's
-`-cc.pass_config.fuse_rope_kvcache=True` as one JSON value,
-`compilation-config = '{"pass_config": {"fuse_rope_kvcache": true}}'`.  Clients speak the
-OpenAI API and do not care which engine serves.  `stacks.toml` has recipes for SGLang, AITER
-and Triton only.
-**A profile is a file: its variants are in it.**  One recipe, one file.  Its top level is the
-default variant; `[variant.<name>]` tables are its layouts and their customizations (`tp2`, a
-shape such as `32k`, `tp2-32k`, `trace`, a PD layout), each an overlay on the top level like a
-child profile, served as `<model>/<recipe>:<name>`:
+`[args]` entries become long flags (`key = v` → `--key v`). Write ATOM's
+`--kv_cache_dtype fp8` as `kv_cache_dtype = "fp8"`. Represent structured vllm
+flags such as `-cc.pass_config.fuse_rope_kvcache=True` as one JSON value:
+`compilation-config = '{"pass_config": {"fuse_rope_kvcache": true}}'`.
+Clients use the OpenAI API independently of the serving engine.
+`stacks.toml` provides package recipes only for SGLang, AITER and Triton.
+
+### Variants
+
+**One recipe is one file, including its variants.** The top level defines the
+default; `[variant.<name>]` tables overlay it like child profiles for layouts
+or customizations: `tp2`, shapes such as `32k`, compositions such as `tp2-32k`,
+`trace`, or PD. Select one as `<model>/<recipe>:<name>`:
 
 ```toml
 description = "gpt-oss-120b base1130_v3 (TP1): ..."
@@ -430,32 +534,39 @@ arch = []                      # optional: replaces the file's arch for this var
 enable-mixed-chunk = false
 ```
 
-- **Inherited by name.**  `<child>:<v>` = `<parent>:<v>`, then the child's top level, then the
-  child's own `[variant.<v>]`, file by file from the root.  So a recipe change written once in
-  the top level reaches every variant.  A file serves only the variants it declares: to offer
-  `<child>:tp2` the child writes `[variant.tp2]`, empty when the parent's is right, so the file
-  says what it is.  `oaka profile ls` lists each file's variants under it; `oaka profile show
-  <p>:<v>` names what it composes.
-- **No conflicts.**  Variants composed by `from` must not set one key (env, flag, `tp`, `model`,
-  `engine`, `arch`, `[pd]`) to different values; oaka refuses that unless the composing variant
-  sets the key itself.  `from` absent means as the nearest parent file declares it; `from = []`
-  composes nothing.  A child's `from` replaces its parent's; when it leaves out a part the parent
-  composed, `profile show` and `oaka check` say so (a note, not an error).
-- **Pinning.**  `extends = "<model>/<recipe>:<v>"` builds on that one variant of the parent; the
-  parent's other variants are then not the child's.
-- **The old names still resolve.**  `<recipe>-<variant>` (one file per variant, before 12-01)
-  means `<recipe>:<variant>` when no file of that name exists, so old plans, briefs and recipes keep
-  working; new names are written with `:`.
+- **Inheritance by name.** Resolve `<child>:<v>` from `<parent>:<v>`, then
+  overlay the child's top level and its `[variant.<v>]`, file by file from the
+  root. Top-level recipe changes therefore reach all variants. A file exposes
+  only variants it declares: add `[variant.tp2]` to expose `<child>:tp2`, empty
+  if the parent's settings suffice. `oaka profile ls` lists variants under
+  each file; `oaka profile show <p>:<v>` reports composition.
+- **Conflict handling.** Variants composed through `from` cannot assign
+  different values to the same environment key, flag, `tp`, `model`, `engine`,
+  `arch` or `[pd]` key unless the composing variant resolves that key itself.
+  Omitted `from` inherits the nearest parent's declaration; `from = []`
+  composes nothing. A child's `from` replaces its parent's. Omitting a part
+  composed by the parent produces a note in `profile show` and `check`,
+  not an error.
+- **Pinned inheritance.** `extends = "<model>/<recipe>:<v>"` extends that
+  parent variant only; it does not expose the parent's other variants.
+- **Backward-compatible names.** Before 2026-12-01, variants were separate
+  files named `<recipe>-<variant>`. When no file with that name exists, it
+  resolves to `<recipe>:<variant>` so existing plans, briefs and recipes keep
+  working. Use `:` in new names.
 
-`profile save` writes a server's plan overrides as a new profile (a file) that `extends` the one
-it started from (a variant included: `extends = "<recipe>:<v>"`), with `arch` copied unless `--arch` (`gfx950`, or `gfx950:10.1` with a ROCm
-version), and a dated history comment naming the task; add the evidence to it by hand.
+`profile save` writes a server's plan overrides to a new profile extending its
+original profile, including a selected variant (`extends = "<recipe>:<v>"`).
+It copies `arch` unless overridden with `--arch` (`gfx950`, or `gfx950:10.1`
+to include ROCm), and adds a dated history comment naming the task. Add the
+supporting evidence manually.
 
-**Prefill-decode disaggregation** (`[pd]`).  A profile with a `[pd]` table makes its plan
-server SGLang prefill and decode servers behind a router (SGLang only): SGLang's `sgl-router`
-binary when it is on PATH (built from the tree's `sgl-router` crate, e.g. `maturin build
---release` there and `pip install --no-deps` the wheel), else the Python `sglang_router` of
-older images:
+### Prefill-decode disaggregation
+
+A `[pd]` profile expands one plan server into SGLang prefill and decode
+servers behind a router; other engines are unsupported. Prefer the
+`sgl-router` binary on PATH, built from the tree's `sgl-router` crate
+(for example, `maturin build --release`, then `pip install --no-deps` on the
+wheel). Otherwise use older images' Python `sglang_router`:
 
 ```toml
 extends = "gpt-oss-120b/base1021-tp2"
@@ -472,63 +583,69 @@ mem-fraction-static = 0.8
 policy = "round_robin"
 ```
 
-- The plan's `gpus` are shared out in order, `tp` each: prefill servers first, then decode
-  (1 prefill + 1 decode at tp 2 = 4 GPUs; without a pinned `tp`, an equal share each).
-- The plan server's port is the router's, so its clients go through the router unchanged
-  (no `trace` clients: they profile one SGLang server).  Each prefill and decode server gets a
-  port of its own and each prefill server a bootstrap port, picked and kept in
-  `plan.lock.toml` as `<name>.prefill0`, `<name>.prefill0.bootstrap`, `<name>.decode0`, ...
-- oaka sets `--disaggregation-mode` and `--disaggregation-bootstrap-port` on the servers, and
-  the router's servers and address; profiles and plans may not.  The router script runs the
-  first router it finds:
+- oaka allocates plan `gpus` in order, `tp` per server: prefill first, then decode.
+  One prefill plus one decode at TP2 requires four GPUs. Without pinned `tp`,
+  oaka divides GPUs equally.
+- Clients use the plan server's port, which belongs to the router. `trace`
+  clients are unsupported because they profile one SGLang server. oaka gives each
+  prefill/decode server its own port and each prefill server a bootstrap port;
+  selected ports persist in `plan.lock.toml` as `<name>.prefill0`,
+  `<name>.prefill0.bootstrap`, `<name>.decode0`, and so on.
+- oaka owns `--disaggregation-mode`, `--disaggregation-bootstrap-port`, and
+  router server/address arguments; profiles and plans cannot set them. The
+  generated script tries routers in this order:
   - `sgl-router --model-id <model> [--tokenizer-path <model>/tokenizer.json] --worker-urls
     <prefill url> ... <decode url> ... --host 127.0.0.1 --port <port>`: it reads each server's
-    PD role and bootstrap port from its `/server_info` (and rejects the Python router's
-    `--pd-disaggregation`/`--prefill`/`--decode`); the tokenizer path is passed when the model
-    directory has the file (without it the router fails with `load tokenizers`), and
-    `SGLANG_ROUTER_MAX_BODY_BYTES` defaults to 1 GiB (sgl-router answers 413 past 32 MiB, and
-    bench_one_batch posts a whole batch of input ids in one request);
+    PD role and bootstrap port from `/server_info`. It rejects the Python
+    router's `--pd-disaggregation`/`--prefill`/`--decode` flags. Pass the tokenizer
+    path when that file exists; without it the router fails with `load tokenizers`.
+    `SGLANG_ROUTER_MAX_BODY_BYTES` defaults to 1 GiB because sgl-router's 32 MiB
+    limit otherwise returns 413 for bench_one_batch's whole-batch input-ID request;
   - else `python3 -m sglang_router.launch_router --pd-disaggregation --prefill <url> <bootstrap>
     --decode <url> --host 127.0.0.1 --port <port>`.
 
-  `OAKA_SGL_ROUTER` names the binary to try (default `sgl-router`, a path works too); set it
-  empty to use the Python router.  The router log's `cmd` line says which one ran.
-- Overlays: every `[env]`/`[args]`, a profile's or the plan's `[server.env]`/`[server.args]`,
-  reaches every prefill and decode server; a role's own go on top of its profile's (`false`
-  drops), so a later child's `[args]` and the plan's still win over a parent's role.  `[pd]`
-  is inherited through `extends`; a child's role tables overlay the parent's, its `count`
-  replaces.
-- `oaka doctor` shows `pd router` (the `sgl-router` binary, else `sglang_router`) and `pd
-  mooncake`, and warns when a PD profile for this machine needs one that is missing.
+  `OAKA_SGL_ROUTER` selects the binary (default `sgl-router`; explicit paths
+  work). An empty value selects the Python router. The router log's `cmd` line
+  records the command used.
+- Profile `[env]`/`[args]` and plan `[server.env]`/`[server.args]` apply to every
+  prefill/decode server. Role-specific entries overlay their profile's entries;
+  `false` drops an entry. Later child-profile and plan overlays still override
+  parent role entries. `[pd]` inherits through `extends`; child role tables
+  overlay parent tables, and child `count` replaces the parent count.
+- `oaka doctor` reports `pd router` (`sgl-router`, otherwise `sglang_router`)
+  and `pd mooncake`, warning if a compatible PD profile needs a missing component.
 
-**What a profile is for** (`arch`): a list of targets, each a GPU arch (any ROCm) or an
-`[arch, ROCm version]` pair, `*` for any in either place; one of them must fit the
-container.  A ROCm version matches as a prefix: `"10.0"` is any 10.0.x, and a component may
-be `*` (`"10.*"`).  For a known issue in ROCm 10.0 fixed in 10.1, two profiles:
+### Target compatibility
+
+`arch` lists supported targets: a GPU architecture string (any ROCm version)
+or an `[arch, ROCm version]` pair. `*` matches any value in either position;
+at least one target must match the server GPUs and container. ROCm versions
+prefix-match: `"10.0"` matches 10.0.x, and components can be wildcards such as
+`"10.*"`. For an issue in ROCm 10.0 fixed in 10.1, use two profiles:
 
 ```toml
 arch = [["gfx950", "10.0"]]               # <model>/rocm10.0: the workaround
 arch = [["gfx950", "10.1"], ["*", "11"]]   # <model>/base: without it
 ```
 
-`oaka check` (so `compile` and `run`) aborts when no target fits the arch of a server's
-GPUs and this container's ROCm version (`oaka doctor` shows both; the version comes from
-`.info/version` under `$ROCM_PATH`, `$ROCM_HOME` or `/opt/rocm`).  A target naming a ROCm
-version fails when the version cannot be found.  The compiled `server_<name>.sh` checks
-again before launching, because scripts can be rerun by hand in another container.
-`profile ls` marks profiles not for this container with `!`, and `draft` offers only those
-that are.
+`oaka check`, and therefore `compile` and `run`, aborts if no target matches.
+`oaka doctor` shows GPU architecture and ROCm version; the latter comes from
+`.info/version` under `$ROCM_PATH`, `$ROCM_HOME` or `/opt/rocm`. A version-specific
+target cannot match when the ROCm version is unavailable. Generated
+`server_<name>.sh` repeats the check before launch because scripts can be rerun
+in another container. `profile ls` marks incompatible profiles with `!`;
+`draft` offers only compatible profiles. Plain architecture strings remain
+supported alongside architecture/version pairs.
 
 ## Environment
 
-`AKAO_REPO_ROOT` (the worker's clone of akao-workflow, default `/root/akao-workflow`;
-`doctor` checks it), `AKAO_ARTIFACT_ROOT` (this worker's artifact root, set by `akao init`; `doctor` shows it,
-`check` warns when the Work Directory is not a task dir under it; its year is the `<year>`
-below, the only one the container mounts, else today's ISO year), `OAKA_LIB` (library root,
-default `$AKAO_REPO_ROOT/oaka`, or the old `/<year>/oaka` in a container without the clone), `OAKA_INFX` (InferenceX tree, default
-`/<year>/nocopy/InferenceX/inferencex-e2e`), `OAKA_GPUS` (comma-separated archs; overrides
-GPU detection: the KFD topology on AMD, `nvidia-smi` on NVIDIA, whose archs are `sm_*` from the
-compute capability, GB300's 10.3 = `sm_103`), `OAKA_ROCM` (overrides the ROCm
-version; `OAKA_GPUS` and `OAKA_ROCM` are honoured by `server_<name>.sh`'s check too),
-`OAKA_STACK_STATE` (read by
-`stack.sh`: its lock and per-package markers, default `<site-packages>/.oaka-stack`).
+| Variable | Meaning and default |
+|---|---|
+| `AKAO_REPO_ROOT` | Worker's akao-workflow clone; default `/root/akao-workflow`. Checked by `doctor`. |
+| `AKAO_ARTIFACT_ROOT` | Worker's artifact root, pinned by `akao init` and shown by `doctor`. `check` warns when the Work Directory is not a task directory under it. Its year supplies `<year>` below, matching the container's mounted year; otherwise use today's ISO year. |
+| `OAKA_LIB` | Library root; default `$AKAO_REPO_ROOT/oaka`, with legacy `/<year>/oaka` fallback in containers without the clone. |
+| `OAKA_INFX` | InferenceX tree; default `/<year>/nocopy/InferenceX/inferencex-e2e`. |
+| `OAKA_GPUS` | Comma-separated GPU architectures overriding detection: KFD topology on AMD, `nvidia-smi` on NVIDIA. NVIDIA uses compute-capability names `sm_*`; GB300's 10.3 is `sm_103`. Generated server compatibility checks honor this override. |
+| `OAKA_ROCM` | ROCm-version override, also honored by generated server compatibility checks. |
+| `OAKA_SGL_ROUTER` | PD router binary; default `sgl-router`. An empty value selects Python `sglang_router`. |
+| `OAKA_STACK_STATE` | `stack.sh` lock and per-package markers; default `<site-packages>/.oaka-stack`. |

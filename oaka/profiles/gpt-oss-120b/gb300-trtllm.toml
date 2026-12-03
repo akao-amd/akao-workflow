@@ -1,7 +1,7 @@
 # gpt-oss-120b on GB300: the user's tuned recipe ("recipe A", 2026-11-26), its fixed part: TensorRT-LLM MHA
 # attention, FlashInfer MXFP4 MoE, fp8 KV cache, mem fraction 0.9, no radix cache.  The per-shape part
-# (--swa-full-tokens-ratio, --cuda-graph-max-bs-decode) is in its children gb300-trtllm-{small,medium,large};
-# serve one of those.
+# (--swa-full-tokens-ratio, --cuda-graph-max-bs-decode) is in the small/medium/large variants
+# below; legacy gb300-trtllm-{small,medium,large} names still resolve.
 #
 # The user's recipe, verbatim:
 #   export HF_HUB_CACHE=/shared_nfs/hub

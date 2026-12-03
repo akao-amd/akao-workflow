@@ -52,9 +52,8 @@ disable-radix-cache = true
 kv-cache-dtype = "fp8_e4m3"
 
 # gpt-oss-120b/best-mi355 for traces (suite trace-1101), created 2026-11-01 (user, ww44 controller record 241).
-# The recipe is best-mi355's, unchanged: it serves prefill as plain EXTEND steps (no --enable-mixed-chunk), so
-# the trace client captures it as it is served.  What this profile adds is the stack it is traced with, which a
-# profile cannot carry (a plan's [stack.*]):
+# The recipe is unchanged: prefill already uses EXTEND steps (no --enable-mixed-chunk).
+# This variant documents the trace stack; profiles cannot select a plan's [stack.*]:
 #   SGLang = the image's SGLang + the K/V tail-row workaround of best-mi355's KNOWN ISSUE (CK's batch-prefill
 #   over-read): K and V handed to the kernel with one zeroed row past their end.  Two commits, from n10-17
 #   worker best355_n10, task 0001 (/2026/ww44/best355_n10/0001_best355_fault_debug/patches/):
@@ -69,9 +68,8 @@ arch = []
 
 # gpt-oss-120b/best-mi355 at TP2.  Created 2026-10-30 (ww44, console) for a TP1 / TP2 fixed-seq
 # sweep on m12-17 (8x MI355X, gfx950).
-# Same recipe as best-mi355 (inherited via extends: its flags and env, the openai MXFP4
-# checkpoint); only the tp pin changes, 1 -> 2.  best-mi355 pins tp = 1, so a plan giving it two
-# GPUs is rejected; tp cannot be a plan override, hence this child profile.
+# Keeps best-mi355's flags, env and openai MXFP4 checkpoint; only tp changes, 1 -> 2.
+# Two-GPU plans need this variant because the top-level recipe pins tp 1.
 # Custom all-reduce is left on, as in gpt-oss-120b/mi35x-nightly-tp2: the DPX hang the gfx1250
 # TP2 profiles avoid was seen on gfx1250 partitions, not on MI355X.
 # Untested at TP2 as of its creation.  best-mi355's KNOWN ISSUE (CK batch-prefill over-read, aiter#6518) holds here

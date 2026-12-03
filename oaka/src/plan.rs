@@ -126,15 +126,15 @@ pub enum ClientSpec {
         conc: Vec<u32>,
         #[serde(default = "default_range_ratio")]
         range_ratio: f64,
-        /// Runs per point on the same server; the first one is the point's number (summary.csv,
-        /// the gate, compare.csv), later ones stay in the results as raw data only.
+        /// Runs per point on the same server.  Only the first is scored in summary.csv,
+        /// the gate and compare.csv; later runs remain raw result data.
         #[serde(default = "default_repeats")]
         repeats: u32,
         off_spec: Option<OffSpec>,
         /// Gate: every point's output tok/s (its first run) must reach this.
         min_output_tok_s: Option<f64>,
-        /// Clients with the same name run at the same time, each run of each point started
-        /// together (servers measured under each other's load).
+        /// Clients sharing this lockstep name start each run of each point together,
+        /// measuring servers under each other's load.
         lockstep: Option<String>,
     },
     /// SGLang GPU traces of fixed-seq points' steady state (profiler V2, by stage): per point a
@@ -147,12 +147,12 @@ pub enum ClientSpec {
         conc: Vec<u32>,
         #[serde(default = "default_range_ratio")]
         range_ratio: f64,
-        /// DECODE steps the clean decode capture holds (default 10).  Prefill stays at 10
-        /// EXTEND steps: a prefill capture ends at the next decode step anyway.
+        /// DECODE steps required in the clean decode capture (default 10).
+        /// Separate from prefill_steps: a prefill capture ends at the next decode step.
         #[serde(default = "default_decode_steps")]
         decode_steps: u32,
-        /// EXTEND steps the prefill captures must total (default 10); 0 = decode traces only:
-        /// no prefill capture is armed, by the probe either.
+        /// Total EXTEND steps required across prefill captures (default 10).
+        /// 0 means decode traces only: neither the probe nor the passes arm prefill captures.
         #[serde(default = "default_prefill_steps")]
         prefill_steps: u32,
         /// `{ skip_warm = true }`: no warm run (hang hunts, long contexts); results OFFSPEC.
@@ -160,7 +160,7 @@ pub enum ClientSpec {
     },
 }
 
-/// The decode steps a trace captures unless its plan asks for more.
+/// Default decode capture length unless overridden by the plan.
 pub const DEFAULT_DECODE_STEPS: u32 = 10;
 
 fn default_decode_steps() -> u32 {
@@ -177,8 +177,8 @@ fn default_prefill_steps() -> u32 {
 pub struct OffSpec {
     /// InferenceX uses 10 prompts per unit of concurrency (fixed-seq only).
     pub prompts_per_conc: Option<u32>,
-    /// Trace only: skip the per-point warm run and go straight to the profiled passes.  For hang
-    /// hunts and long contexts where the warm run costs hours; the point then has no number.
+    /// Trace only: skip the per-point warm run and start profiled passes directly.
+    /// Useful for hang hunts or long contexts with hours-long warm runs; no throughput is scored.
     pub skip_warm: Option<bool>,
 }
 
@@ -188,9 +188,9 @@ fn default_min_score() -> f64 {
 fn default_range_ratio() -> f64 {
     0.8
 }
-/// One: a point's first run is its number, the window InferenceX publishes (one scored burst
-/// after its in-client warmup, a full prefill), the same workload on every box.  A later run
-/// is not: with a prefix cache on it re-sends run 1's seeded prompts and skips their prefill.
+/// Default to one run: score the same window InferenceX publishes, one burst with full
+/// prefill after the client's warmup.  Later runs are not equivalent: with prefix caching,
+/// they resend run 1's seeded prompts and skip their prefill.
 fn default_repeats() -> u32 {
     1
 }
@@ -220,9 +220,9 @@ impl ClientSpec {
     }
 }
 
-/// The server env a trace client needs: SGLang's profiler V2, the only one that captures by
-/// stage as asked (v1 ignores `profile_stages` and overwrites prefill traces).  oaka sets it on
-/// every server a trace client profiles, as it sets HIP_VISIBLE_DEVICES (CUDA_ on NVIDIA).
+/// Require SGLang profiler V2 on every traced server: v1 ignores `profile_stages` and
+/// overwrites prefill traces.  oaka owns this env setting, as it owns HIP_VISIBLE_DEVICES
+/// (CUDA_VISIBLE_DEVICES on NVIDIA).
 pub const PROFILER_ENV: (&str, &str) = ("SGLANG_PROFILE_V2", "1");
 
 /// The admin key a traced server gets and the trace driver sends (`Authorization: Bearer`).
@@ -264,9 +264,9 @@ impl Server {
         }
     }
 
-    /// A PD server's SGLang servers, `<name>.prefill0`, ..., `<name>.decode0`, ..., each with
-    /// its share of the GPUs, in order; empty for any other server.  (`.` is in no server
-    /// name, so these cannot clash with the plan's.)
+    /// A PD server's SGLang instances, `<name>.prefill0`, ..., `<name>.decode0`, ...,
+    /// each with its GPU share in order; empty for other servers.
+    /// Plan server names cannot contain `.`, so these generated names cannot collide.
     pub fn pd_servers(&self) -> Vec<(String, Role, Vec<u32>)> {
         let Some(pd) = &self.effective.pd else {
             return Vec::new();
@@ -631,8 +631,8 @@ pub fn check_plan(dir: &Path, plan: Plan, lib: &Library, machine: &Machine) -> R
     })
 }
 
-/// Clients of one lockstep run their points together, run by run: at least two, each on
-/// its own server, with the same points and repeats.
+/// Validate a lockstep: at least two clients, each on a distinct server, with identical
+/// points and repeats so they can start every run together.
 fn check_lockstep(clients: &[ClientSpec]) -> Result<()> {
     let points = |c: &ClientSpec| match c {
         ClientSpec::FixedSeq {
@@ -698,9 +698,9 @@ fn artifacts_warning(dir: &Path, root: Option<&Path>) -> Option<String> {
     }
 }
 
-/// The profile's `arch` targets against this container: for every GPU of the server, one
-/// target must fit its arch and the container's ROCm version.  Unknown GPUs leave only
-/// the ROCm part to judge; an unknown ROCm version fails a target that names one.
+/// Check profile `arch` targets against this container.  Each server GPU needs a target
+/// matching both its arch and the container's ROCm version.  Unknown GPUs constrain only
+/// ROCm; unknown ROCm fails any target that specifies a version.
 fn check_targets(at: &str, profile: &str, base: &Profile, gpus: &[u32], machine: &Machine) -> Result<()> {
     if base.arch.is_empty() {
         return Ok(());

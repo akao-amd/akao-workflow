@@ -9,13 +9,12 @@ use std::process::{Command, Stdio};
 /// GNU tar (`--owner`).
 pub const ROOT_HELPER_IMAGE: &str = "ubuntu:24.04";
 
-/// Shell prelude for a box whose `host_home` is `home`: `$S cmd` runs `cmd` as root, `$SI cmd`
-/// too, passing it stdin (`$S` passes none).  A root login runs it as is; another login through
-/// passwordless sudo, else, when it may use the box's docker (the GB300 trays, e21-13), in a
-/// throwaway container of `ROOT_HELPER_IMAGE` (no network, no log: a tar stream passes through)
-/// with only `home` mounted, at its own path: every host path akao writes lies under it.  Else
-/// as the login: where it does not own the path, the write fails loudly.
-/// Prepend to remote scripts.
+/// Remote-script prelude for `host_home = home`.  `$S cmd` runs without stdin;
+/// `$SI cmd` forwards stdin for tar streams.  Use the root login directly, otherwise
+/// passwordless sudo, otherwise docker (the GB300 trays, e21-13) via `ROOT_HELPER_IMAGE`.
+/// That throwaway container has no network or logs and mounts only `home` at its original
+/// path: every host path akao writes is under it.  Without escalation, run as the login
+/// and let unauthorized writes fail.
 pub fn escalate(home: &str) -> String {
     let run = format!(r#"docker run --rm --network=none --log-driver=none -v "$H:$H" {ROOT_HELPER_IMAGE}"#);
     format!(
@@ -32,17 +31,16 @@ pub fn q(s: &str) -> String {
         .unwrap_or_else(|_| s.to_string())
 }
 
-/// Every ssh of akao's carries a command: a host entry's RemoteCommand (a login shell that
-/// exports another HOME) would make ssh refuse it, and its RequestTTY force would put a tty
-/// under binary pipes.  So akao's scripts never rely on the login's HOME: host paths come
-/// from hosts.tsv (host_home).
+/// Every akao ssh call carries a command.  A host's RemoteCommand (a login shell exporting
+/// another HOME) would conflict with it; RequestTTY force would corrupt binary pipes.
+/// Disable both and use hosts.tsv's host_home instead of relying on the login's HOME.
 pub const NO_LOGIN_SHELL: [&str; 4] = ["-o", "RemoteCommand=none", "-o", "RequestTTY=no"];
 
-/// The default ssh gives up on a box that does not answer (sshd restarted, network gone)
-/// instead of hanging: no connection in 10 s, or no answer to keepalives for a minute (a long
-/// `akao cp` survives a blip).  It bounds connecting and dead connections, not how long a
-/// command may run.  Given on the command line, these beat the host's own ssh config.  Not
-/// BatchMode: a login may need a password typed by hand.  $AKAO_SSH replaces it all.
+/// Default ssh timeouts: 10 s to connect, or a minute without keepalive replies
+/// (sshd restarted, network gone).  Long `akao cp` transfers can survive brief outages;
+/// command duration is not limited.  These command-line options override host ssh config.
+/// Do not use BatchMode: login may require a manually entered password.
+/// $AKAO_SSH replaces the entire default ssh prefix.
 pub const FAIL_FAST: [&str; 6] = [
     "-o",
     "ConnectTimeout=10",
@@ -277,7 +275,7 @@ mod tests {
             argv[..7],
             ["ssh", "-o", "RemoteCommand=none", "-o", "RequestTTY=no", "h", "--"]
         );
-        // What the remote shell sees must split back into exactly sh -c <script>.
+        // The remote shell must recover exactly sh -c <script> after splitting.
         assert_eq!(shlex::split(&argv[7]).unwrap(), ["sh", "-c", "mkdir -p '/a b'"]);
         assert_eq!(r.display(&argv), "[h] mkdir -p '/a b'");
     }

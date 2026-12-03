@@ -1,11 +1,12 @@
-# maidas1201 (controller new_tray 027, 2026-12-01; the user's request of 12-01): meta1124-mi450's six layouts on one
-# physical MI45x GPU in DPX mode (plan GPUs 2k, 2k+1), unchanged, plus three TP2EP2 layouts: one TP2 server across both
-# partitions with expert parallelism 2 and MORI dispatch/combine, at TP2's points.  They serve
+# maidas1201 (controller new_tray 027, 2026-12-01; user's request of 12-01): meta1124-mi450's six layouts on one
+# physical MI45x GPU in DPX mode (plan GPUs 2k, 2k+1), plus TP2EP2 at TP2's three points. The original MORI
+# layouts use one TP2 server across both partitions with EP 2 and MORI dispatch/combine; the later
+# no-a2a layouts are documented below. MORI layouts serve
 # <profile>:tp2ep2-<shape> (gpt-oss-120b/base1130_v3:tp2ep2-32k etc.: tp2-<shape> + ep-size 2 + moe-a2a-backend mori;
 # the recipe's file gives each argument's reason).
 #
-# Self-contained, not `extends = "meta1124-mi450"`, so that suite stays as it is; kept in step with it by hand (its
-# header gives the concurrencies' reasons): range ratio 0.8, the GSM8K gate 0.93.
+# Self-contained to leave meta1124-mi450 unchanged; its six layouts, range ratio 0.8 and
+# GSM8K gate 0.93 are kept aligned by hand. Its header explains the concurrencies.
 # tp2ep2-* (MORI): NOT MEASURED.  The MORI gate failed on d21-15 (12-01, task 0002_maidas1201): SGLang falls back
 # from MORI EPv2 to EPv1 for GptOssForCausalLM ("EPv2 is validated on DeepSeek-V4 only"); EPv1 exit(-1)s in both
 # scheduler ranks in MORI's amd_smi topology init ("amdsmi_get_socket_handles reported 0 sockets", exit 255) though a

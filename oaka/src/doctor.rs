@@ -54,11 +54,11 @@ fn which(name: &str) -> Option<PathBuf> {
         })
 }
 
-/// stdout of a successful command, with extra environment.  Run from `/`: `python3 -c` puts
-/// the working directory first on sys.path, and a checkout's dir named like a package there
-/// (`repos/sglang/` in the artifact root) is found as a namespace package with no origin
-/// before the meta-path finder of an editable install is asked, so an installed engine read
-/// as missing ("no engines", 0002 on d21-02).
+/// Capture successful command stdout with extra environment.  Run from `/`:
+/// `python3 -c` puts the working directory first on sys.path.  A same-named checkout
+/// (e.g. the artifact root's `repos/sglang/`) would shadow an editable install's meta-path
+/// finder as a namespace package with no origin, making an installed engine appear missing
+/// ("no engines", 0002 on d21-02).
 fn output(argv: &[&str], env: &[(&str, &str)]) -> Option<String> {
     let out = Command::new(argv[0])
         .args(&argv[1..])
@@ -207,11 +207,8 @@ pub fn run(lib: &Library, json: bool) -> Result<()> {
     Ok(())
 }
 
-/// Plans, HIP_VISIBLE_DEVICES and oaka number GPUs in HIP order (KFD nodes); amd-smi numbers
-/// them by PCI address.  Where the two differ, "is GPU 7 free?" read off amd-smi looks at
-/// another card, so the map is shown.
-/// What scripts/trace_point.py takes from InferenceX: it runs the client in-process and wraps
-/// its request function, so a rename there breaks trace clients (only them: a warning).
+/// Check InferenceX interfaces used by scripts/trace_point.py, which runs the client
+/// in-process and wraps its request function.  Renames break trace clients only, so warn.
 fn check_trace_client(r: &mut Report, infx: &str) {
     const PROBE: &str = "import importlib.util\n\
 from infx.bench.fixed_seq import Point, client_argv\n\
@@ -242,8 +239,8 @@ assert '/start_profile' in src, 'benchmark_serving has no --profile hook (/start
     }
 }
 
-/// step.sh owns its servers by identity through pidfds (scripts/server_processes.py, run as
-/// `python3 -I -S`): without them in python3 and the kernel no step starts a server.
+/// step.sh uses pidfds to own servers by identity (scripts/server_processes.py, run as
+/// `python3 -I -S`).  Both python3 and the kernel must support them; otherwise no server starts.
 fn check_pidfd(r: &mut Report) {
     const PROBE: &str = "import os, signal\n\
 fd = os.pidfd_open(os.getpid())\n\
@@ -265,6 +262,8 @@ signal.pidfd_send_signal(fd, 0)\n";
     }
 }
 
+/// Plans, HIP_VISIBLE_DEVICES and oaka use HIP GPU order (KFD nodes); amd-smi uses PCI order.
+/// Show the mapping when they differ: "is GPU 7 free?" in amd-smi may refer to another card.
 fn check_gpu_index(r: &mut Report) {
     if std::env::var_os("OAKA_GPUS").is_some() {
         return;
@@ -333,8 +332,8 @@ fn engine_origin(engine: Engine) -> Option<String> {
     }
 }
 
-/// The serving engines python3 finds here.  One is enough; an engine that a profile for
-/// this machine uses but that is missing is worth a warning.
+/// Detect serving engines available to python3.  One suffices; warn if a profile targeting
+/// this machine needs a missing engine.
 fn check_engines(r: &mut Report, lib: &Library) {
     let (arch, rocm) = (sys::arch(), sys::rocm().map(|(v, _)| v));
     let wanted: Vec<(String, Engine)> = lib
@@ -380,9 +379,9 @@ fn check_engines(r: &mut Report, lib: &Library) {
     }
 }
 
-/// What `[pd]` profiles need besides SGLang: the router, and Mooncake where they transfer KV
-/// with it (SGLang's default).  Shown when found; a warning when a PD profile for this
-/// machine needs one that is missing.
+/// Check `[pd]` prerequisites besides SGLang: a router and Mooncake when used for KV
+/// transfer (SGLang's default).  Report what is found; warn when a PD profile targeting
+/// this machine needs a missing dependency.
 fn check_pd(r: &mut Report, lib: &Library) {
     let (arch, rocm) = (sys::arch(), sys::rocm().map(|(v, _)| v));
     let pd: Vec<Profile> = lib
@@ -456,8 +455,8 @@ fn check_library(r: &mut Report, lib: &Library) {
     }
 }
 
-/// stacks.toml parses; per package: its repo is a git checkout here, and where its module
-/// imports from now (and what oaka last installed).
+/// Validate stacks.toml and each package's local git repo; report the module's current
+/// import location and what oaka last installed.
 fn check_stacks(r: &mut Report, lib: &Library) {
     let path = stack::path(lib);
     if !path.exists() {
@@ -523,9 +522,9 @@ fn check_stacks(r: &mut Report, lib: &Library) {
     check_cargo(r, &stacks);
 }
 
-/// cargo, for the packages whose recipe builds Rust (SGLang's rust_extensions).  A fresh
-/// container home has none, and the install then fails after Triton's and AITER's long
-/// builds (d21-04, 12-01).  The recipes look on PATH and in ~/.cargo/bin (rustup's place).
+/// Check cargo for recipes that build Rust (SGLang's rust_extensions).  A fresh container
+/// home lacks it, causing installation to fail after Triton's and AITER's long builds
+/// (d21-04, 12-01).  Recipes search PATH and ~/.cargo/bin (rustup's location).
 fn check_cargo(r: &mut Report, stacks: &stack::Stacks) {
     let users: Vec<&str> = stacks
         .packages

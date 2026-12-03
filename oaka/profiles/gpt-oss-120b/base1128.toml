@@ -30,7 +30,8 @@ description = "gpt-oss-120b base1128-32k (TP1 (two-heads/fp8-rope not measured a
 # base1021-tp2-pdd (no RDMA between a GPU's partitions in these images).  sglang-router is not in the 1125 image:
 # built from the SGLang tree's sgl-router with cargo (controller brief, 11-28).  The decode partition holds every
 # sequence's KV (~3.4M fp8 tokens), so meta1124's TP2 batches do not fit: run at the TP1 per-partition batch.
-# Everything else is base1128-32k's (trees, env, per-shape server settings).
+# These PD placement, transport and capacity notes apply to every pd1p1d shape below.
+# Each variant otherwise inherits its shape's trees, env and server settings.
 [variant.32k-pd1p1d]
 description = "gpt-oss-120b base1128-32k, PD: 1 TP1 prefill + 1 TP1 decode on one MI45x (Mooncake over TCP), sglang_router in front"
 from = ["32k"]
@@ -48,14 +49,8 @@ count = 1
 [variant.128k]
 description = "gpt-oss-120b base1128-128k (TP1 (two-heads/fp8-rope not measured at TP1 before the suite)): base1127-128k + fp8 decode Q from RoPE + two-KV-heads decode attention"
 
-# gpt-oss-120b/base1128-128k as prefill-decode disaggregation on one physical MI45x GPU in DPX mode: one TP1
-# prefill server on the first partition, one TP1 decode server on the second, sglang_router in front (the
-# pd1p1d layout of the mi45x-dpx-extra suite), user 2026-11-28 ("let one partition be P node and one partition be
-# D node ... based on the current best recipe").  KV moves by Mooncake over TCP, as best_known_1026-pd1p1d and
-# base1021-tp2-pdd (no RDMA between a GPU's partitions in these images).  sglang-router is not in the 1125 image:
-# built from the SGLang tree's sgl-router with cargo (controller brief, 11-28).  The decode partition holds every
-# sequence's KV (~3.4M fp8 tokens), so meta1124's TP2 batches do not fit: run at the TP1 per-partition batch.
-# Everything else is base1128-128k's (trees, env, per-shape server settings).
+# gpt-oss-120b/base1128-128k with the same one-partition-per-role PD layout documented above.
+# Inherit 128k's settings; the decode partition still limits the batch to TP1's capacity.
 [variant.128k-pd1p1d]
 description = "gpt-oss-120b base1128-128k, PD: 1 TP1 prefill + 1 TP1 decode on one MI45x (Mooncake over TCP), sglang_router in front"
 from = ["128k"]
@@ -73,14 +68,8 @@ count = 1
 [variant.1m]
 description = "gpt-oss-120b base1128-1m (TP1 (two-heads/fp8-rope not measured at TP1 before the suite)): base1127-1m + fp8 decode Q from RoPE + two-KV-heads decode attention"
 
-# gpt-oss-120b/base1128-1m as prefill-decode disaggregation on one physical MI45x GPU in DPX mode: one TP1
-# prefill server on the first partition, one TP1 decode server on the second, sglang_router in front (the
-# pd1p1d layout of the mi45x-dpx-extra suite), user 2026-11-28 ("let one partition be P node and one partition be
-# D node ... based on the current best recipe").  KV moves by Mooncake over TCP, as best_known_1026-pd1p1d and
-# base1021-tp2-pdd (no RDMA between a GPU's partitions in these images).  sglang-router is not in the 1125 image:
-# built from the SGLang tree's sgl-router with cargo (controller brief, 11-28).  The decode partition holds every
-# sequence's KV (~3.4M fp8 tokens), so meta1124's TP2 batches do not fit: run at the TP1 per-partition batch.
-# Everything else is base1128-1m's (trees, env, per-shape server settings).
+# gpt-oss-120b/base1128-1m with the same one-partition-per-role PD layout documented above.
+# Inherit 1m's settings; the decode partition still limits the batch to TP1's capacity.
 [variant.1m-pd1p1d]
 description = "gpt-oss-120b base1128-1m, PD: 1 TP1 prefill + 1 TP1 decode on one MI45x (Mooncake over TCP), sglang_router in front"
 from = ["1m"]
@@ -110,7 +99,8 @@ description = "gpt-oss-120b base1128-tp2-32k (TP2): base1127-tp2-32k + fp8 decod
 #   grouped      gpus = [0, 1, 2, 3]  P = one GPU's two partitions, D = the other's (TP2 inside a GPU, as measured)
 #   interleaved  gpus = [0, 2, 1, 3]  P and D each span both GPUs (TP2 all-reduce crosses the GPU link)
 # The decode node is TP2, so it holds meta1124's TP2 batch (c 168/44/8), as the base1128 TP2 snapshot does.  KV moves
-# by Mooncake over TCP (as the pd1p1d profiles).  Everything else is base1128-tp2-32k's.
+# by Mooncake over TCP (as the pd1p1d profiles). These placement and transport notes apply
+# to every pd2p2d shape below; each otherwise inherits its own TP2 shape settings.
 [variant.tp2-32k-pd2p2d]
 description = "gpt-oss-120b base1128-tp2-32k, PD: 1 TP2 prefill + 1 TP2 decode over two MI45x (Mooncake over TCP), sglang_router in front"
 from = ["tp2-32k"]
@@ -128,15 +118,8 @@ count = 1
 from = ["tp2", "128k"]
 description = "gpt-oss-120b base1128-tp2-128k (TP2): base1127-tp2-128k + fp8 decode Q from RoPE + two-KV-heads decode attention"
 
-# gpt-oss-120b/base1128-tp2-128k as prefill-decode disaggregation over two physical MI45x GPUs in DPX mode: one TP2
-# prefill server and one TP2 decode server, sglang_router in front.  User 2026-11-28: "a 2-P-2-D setup, for
-# example GPU=0,2 be a P node and GPU=1,3 be a D node.  This can be a fair comparison to a 1-P-1-D GB300 setup";
-# both placements are measured (user: "Both, grouped first"), set by the plan's gpus order (oaka gives the prefill
-# server the first tp GPUs, the decode server the next):
-#   grouped      gpus = [0, 1, 2, 3]  P = one GPU's two partitions, D = the other's (TP2 inside a GPU, as measured)
-#   interleaved  gpus = [0, 2, 1, 3]  P and D each span both GPUs (TP2 all-reduce crosses the GPU link)
-# The decode node is TP2, so it holds meta1124's TP2 batch (c 168/44/8), as the base1128 TP2 snapshot does.  KV moves
-# by Mooncake over TCP (as the pd1p1d profiles).  Everything else is base1128-tp2-128k's.
+# gpt-oss-120b/base1128-tp2-128k with the two-GPU PD layout documented above: one TP2
+# prefill server and one TP2 decode server, grouped or interleaved, with the TP2 batch.
 [variant.tp2-128k-pd2p2d]
 description = "gpt-oss-120b base1128-tp2-128k, PD: 1 TP2 prefill + 1 TP2 decode over two MI45x (Mooncake over TCP), sglang_router in front"
 from = ["tp2-128k"]
@@ -154,15 +137,8 @@ count = 1
 from = ["tp2", "1m"]
 description = "gpt-oss-120b base1128-tp2-1m (TP2): base1127-tp2-1m + fp8 decode Q from RoPE + two-KV-heads decode attention"
 
-# gpt-oss-120b/base1128-tp2-1m as prefill-decode disaggregation over two physical MI45x GPUs in DPX mode: one TP2
-# prefill server and one TP2 decode server, sglang_router in front.  User 2026-11-28: "a 2-P-2-D setup, for
-# example GPU=0,2 be a P node and GPU=1,3 be a D node.  This can be a fair comparison to a 1-P-1-D GB300 setup";
-# both placements are measured (user: "Both, grouped first"), set by the plan's gpus order (oaka gives the prefill
-# server the first tp GPUs, the decode server the next):
-#   grouped      gpus = [0, 1, 2, 3]  P = one GPU's two partitions, D = the other's (TP2 inside a GPU, as measured)
-#   interleaved  gpus = [0, 2, 1, 3]  P and D each span both GPUs (TP2 all-reduce crosses the GPU link)
-# The decode node is TP2, so it holds meta1124's TP2 batch (c 168/44/8), as the base1128 TP2 snapshot does.  KV moves
-# by Mooncake over TCP (as the pd1p1d profiles).  Everything else is base1128-tp2-1m's.
+# gpt-oss-120b/base1128-tp2-1m with the two-GPU PD layout documented above: one TP2
+# prefill server and one TP2 decode server, grouped or interleaved, with the TP2 batch.
 [variant.tp2-1m-pd2p2d]
 description = "gpt-oss-120b base1128-tp2-1m, PD: 1 TP2 prefill + 1 TP2 decode over two MI45x (Mooncake over TCP), sglang_router in front"
 from = ["tp2-1m"]

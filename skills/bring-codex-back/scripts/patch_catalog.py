@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Turn off tool_search for one model in the Codex model catalog.
+"""Disable tool_search for one Codex model-catalog entry.
 
 Usage: python3 -I patch_catalog.py <model-slug> [--catalog ~/.codex/model_catalog.json]
-Back the catalog up first (SKILL.md step 2). Afterwards restart the app-server daemon
-and the TUIs (steps 2d, 2e); running TUIs keep the old catalog until then.
+Back up the catalog first (SKILL.md step 2). After editing, restart the app-server
+daemon and affected TUIs (2d, 2e); they retain the old catalog until restarted.
 """
 import argparse
 import json

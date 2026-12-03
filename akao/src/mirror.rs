@@ -1,17 +1,15 @@
 //! `akao mirror`: a worker for one InferenceX benchmark config.
 //!
-//! The entry comes from this machine's InferenceX clone (config `infx_local`), read through
-//! git at a revision, never from the working tree: what is mirrored is a named commit, and
-//! retired entries (gpt-oss, removed 2026-07-06) stay reachable with `--rev`.  The worker is
-//! `akao init` with the entry's image, plus a brief in its artifact root,
-//! `mirror/<entry>@<sha12>/`: MIRROR.md (what the entry is, its points, what oaka can and
-//! cannot reproduce), entry.yaml (its text, comments kept) and the files that define its
-//! server at that revision.  Turning those into an oaka profile is the worker agent's job.
+//! Read the entry from a committed revision of this machine's InferenceX clone (config
+//! `infx_local`), never its working tree.  `--rev` can reach retired entries (gpt-oss,
+//! removed 2026-07-06).  Initialize the worker with `akao init` and the entry's image,
+//! then write `mirror/<entry>@<sha12>/` under its artifact root: MIRROR.md (entry, points
+//! and reproduction limits), entry.yaml (original text, including comments), and the files
+//! defining the server at that revision.  The worker agent turns these into an oaka profile.
 //!
-//! With `--dashboard` the source is what the InferenceX dashboard measured instead
-//! (`dashboard.rs`): a curve's latest run, the image it ran, the commit it ran at (a
-//! snapshot from GitHub, so this machine's clone plays no part), its measured points and
-//! the server logs with the arguments each server really had, all added to the brief.
+//! With `--dashboard`, use measured InferenceX dashboard results instead (`dashboard.rs`):
+//! a curve's latest run, its image, a GitHub snapshot of its commit (no local clone involved),
+//! measured points and server logs recording the actual arguments.  Add all to the brief.
 
 use crate::dashboard::{self, Evidence};
 use crate::exec::{escalate, q, Runner};
@@ -309,9 +307,9 @@ pub fn entries(repo: &Repo) -> Result<(Vec<Entry>, Vec<String>)> {
     Ok((out, notes))
 }
 
-/// The entries `--conf` names: an exact entry name alone, else every entry each term
-/// prefix-matches, those with the fewest name parts first (an `-mtp` or `-agentic`
-/// variant has more, so naming the base entry does not also pick its variants).
+/// Resolve `--conf`: a single term that exactly names an entry selects only that entry.
+/// Otherwise require every term to match the normalized full name or prefix-match a normalized token.
+/// Sort by fewest name parts first, letting callers distinguish base matches from `-mtp` or `-agentic` variants.
 pub fn select<'a>(entries: &'a [Entry], conf: &str) -> Vec<&'a Entry> {
     let terms: Vec<String> = conf
         .split(',')
@@ -432,7 +430,7 @@ pub fn points(e: &Entry) -> Vec<Point> {
     out
 }
 
-/// A file of the brief: where it is in the repo, and its text.
+/// A brief file's repo-relative source path and text.
 pub struct Shipped {
     pub path: String,
     pub text: String,
@@ -590,7 +588,7 @@ fn collect_key(v: &Value, key: &str, out: &mut Vec<String>) {
     }
 }
 
-/// What a recipe file says about the client and the server's life, for MIRROR.md.
+/// Extract client-policy and server-lifecycle facts from a recipe for MIRROR.md.
 fn recipe_facts(s: &Shipped) -> Vec<String> {
     let mut f = Vec::new();
     if s.path.ends_with(".sh") {
@@ -621,8 +619,8 @@ fn recipe_facts(s: &Shipped) -> Vec<String> {
         return f;
     };
     let mut vals = Vec::new();
-    // The client is each group's `benchmark.command` (base, override_*, ...); flags in it
-    // are the client's (server flags are the roles' args), and oaka's client passes none.
+    // Each group's `benchmark.command` (base, override_*, ...) holds client flags,
+    // not server flags (those are role args).  oaka's client passes none of these flags.
     let commands: Vec<String> = match &v {
         Value::Mapping(groups) => groups
             .values()
@@ -828,8 +826,9 @@ pub fn brief(
         );
     }
     caveats.push(format!(
-        "the client is this box's own InferenceX checkout, which init brings to origin's latest main \
-         (each fixed-seq run logs its sha), not {}: the configs come from this revision, the benchmark code may be newer",
+        "the benchmark client uses this box's shared InferenceX checkout. Init normally refreshes it to \
+         origin's latest main, but --keep-infx, preserved local work or update warnings can leave another revision. \
+         Use the sha logged by each fixed-seq run; it need not match config revision {}",
         &repo.sha[..12.min(repo.sha.len())]
     ));
     m += "\n";
@@ -864,8 +863,8 @@ pub fn brief(
     }
     m += "\n## For the worker\n\n\
           Follow the worker skill's \"Mirror workers\" section (`$AKAO_REPO_ROOT/skills/worker/SKILL.md`): turn the\n\
-          recipe into an oaka profile named `<model>/infx-<entry>[-<variant>]` with this revision in its\n\
-          `#` provenance, prove it with a one-point fixed-seq plan, then run the entry's points.\n\
+          recipe into profile `<model>/infx-<entry>`, using `[variant.<v>]` tables for per-point server settings.\n\
+          Record this revision in `#` provenance, prove it with a one-point fixed-seq plan, then run the entry's points.\n\
           Report every point oaka cannot reproduce as it stands (the caveats above), rather than\n\
           bending the plan to fit.\n";
     if dash.is_some() {
@@ -875,7 +874,7 @@ pub fn brief(
     m
 }
 
-/// MIRROR.md's section of what the dashboard measured, and with which server arguments.
+/// MIRROR.md section containing dashboard measurements and actual server arguments.
 fn measured(d: &Evidence) -> String {
     let mut m = format!(
         "\n## Measured on the dashboard\n\nRun {} on {}.  `out tok/s` is the dashboard's output tok/s per GPU times the \
@@ -933,8 +932,8 @@ fn gfx_name(v: u32) -> String {
     format!("gfx{}{:x}{:x}", v / 10000, (v / 100) % 100, v % 100)
 }
 
-/// The host's GPU archs from its KFD topology, over ssh (read-only).  Values are marked,
-/// so that a login banner on stdout cannot read as a GPU.
+/// Read host GPU archs from KFD topology over ssh.  Mark values so stdout login banners
+/// cannot be mistaken for GPUs.
 fn host_archs(r: &Runner, nick: &str) -> Result<Vec<String>> {
     let script = "cat /sys/class/kfd/kfd/topology/nodes/*/properties 2>/dev/null \
                   | sed -n 's/^gfx_target_version /OAKA_GFX=/p'";
@@ -1236,8 +1235,7 @@ pub fn run(state: &State, r: &Runner, opts: &Options) -> Result<()> {
     Ok(())
 }
 
-/// The brief (MIRROR.md's text `md`) in a local scratch dir, as `<scratch>/<rel>/...`;
-/// returns the scratch dir.
+/// Stage the brief (MIRROR.md text `md`) at `<scratch>/<rel>/...`; return the scratch dir.
 fn write_brief(md: &str, e: &Entry, files: &[Shipped], rel: &str, dash: Option<&Evidence>) -> Result<PathBuf> {
     let scratch = std::env::temp_dir().join(format!("akao-mirror-{}", std::process::id()));
     let _ = fs::remove_dir_all(&scratch);
@@ -1614,6 +1612,16 @@ m2-fp8-mi355x-sglang-disagg:
         let vllm = brief_of("m1-fp4-mi355x-vllm");
         assert!(vllm.contains(&format!("| InferenceX | `{old}`")), "{vllm}");
         assert!(vllm.contains("vllm → oaka engine `vllm`"), "{vllm}");
+        for want in [
+            "Init normally refreshes",
+            "--keep-infx, preserved local work or update warnings",
+            "Use the sha logged by each fixed-seq run",
+            "profile `<model>/infx-<entry>`",
+            "`[variant.<v>]` tables for per-point server settings",
+        ] {
+            assert!(vllm.contains(want), "{want:?} not in {vllm}");
+        }
+        assert!(!vllm.contains("<model>/infx-<entry>[-<variant>]"), "{vllm}");
         assert!(
             vllm.contains("| fixed-seq-len | 1024 | 1024 | 1 | - | - | - | 4 8 16 32 | - |  |"),
             "{vllm}"

@@ -7,14 +7,15 @@
 //! destination directory.  The destination is always created if absent.
 //! Files are overwritten; there is no `--delete`.
 //!
-//! A destination of `nick:` (no path) keeps the source's path: it becomes the source's
-//! parent (`same_path_parent`), so the boxes' trees still merge when the user rsyncs them
-//! together.  `:` alone does the same on this machine (`/<year>/<parent>`), for a remote
-//! source.  An explicit path is taken as given, `..` included.
+//! A destination of `nick:` (no path) preserves the source's relative path by copying into
+//! its corresponding parent (`same_path_parent`), so the boxes' trees still merge when
+//! rsync'd together.  For a remote source, `:` alone does the same on this machine
+//! (`/<year>/<parent>`).  Explicit paths are taken as given, including `..`.
 //!
 //! Implementation: `tar -C <src-parent> -czf - <src-base>  |  tar -xzf - -C <dst>`,
 //! where each side is wrapped in `ssh nick -- sh -c '...'` when remote.
-//! Remote reads and writes use `sudo -n` escalation (skipped when already root).
+//! Remote reads and writes use `escalate`: root directly, then `sudo -n`, then a helper
+//! container, otherwise the login's own permissions.
 
 use crate::exec::{escalate, q, Runner};
 use crate::state::{self, State};
@@ -42,7 +43,7 @@ impl Addr {
         }
     }
 
-    /// Full absolute path on the respective host.
+    /// Remote: absolute host path.  Local: the supplied path, unchanged.
     fn full_path(&self, state: &State) -> Result<String> {
         match &self.nick {
             None => Ok(self.rel.clone()),
@@ -128,7 +129,7 @@ pub fn run(state: &State, r: &Runner, src_str: &str, dst_str: &str) -> Result<()
     let note = if same_path { "  (the source's path)" } else { "" };
     println!("akao cp: {} -> {}{note}", src.label(state)?, dst.label(state)?);
 
-    // --- source: tar the basename out of its parent ---
+    // Archive the source basename from its parent.
     // Worker artifacts may be root-only (for example admission receipts).
     let read_script = format!("tar -C {} -czf - {}", q(&src_parent), q(&src_base));
     let tar_read: Vec<String> = match &src.nick {
@@ -136,7 +137,7 @@ pub fn run(state: &State, r: &Runner, src_str: &str, dst_str: &str) -> Result<()
         Some(nick) => r.ssh_argv(nick, &format!("{}$S {read_script}", escalate(state.host(nick)?.home()))),
     };
 
-    // --- destination: mkdir + extract (overwrite) ---
+    // Create the destination directory and extract, overwriting existing files.
     // Writing into a root-owned /2026 on a remote host needs escalation.
     let dst_q = q(&dst_full);
     let tar_write: Vec<String> = match &dst.nick {

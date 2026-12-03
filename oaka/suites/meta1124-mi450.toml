@@ -1,5 +1,5 @@
-# meta1124 on MI450 (user, 2026-11-26: "apply meta1124 to the mi450 profile as well, say base1111"; the recipe is now
-# base1126, base1111 rebased onto the 1125 image's stock trees): meta1124's shapes on one physical MI45x GPU in DPX
+# meta1124 on MI450 (user, 2026-11-26: "apply meta1124 to the mi450 profile as well, say base1111";
+# then served with base1126, base1111 rebased onto the 1125 image's stock trees): meta1124's shapes on one MI45x GPU in DPX
 # mode (plan GPUs 2k, 2k+1): tp1x2 (a TP1 server on each partition, measured together in lockstep: the GPU's
 # throughput is the two servers' sum) and tp2 across both.  TP2 serves <profile>:tp2-<shape>, built on the recipe's
 # TP2 variant (base1126:tp2: custom all-reduce).
@@ -8,8 +8,8 @@
 # measured here (user, 11-26: TP1 cancelled).  Kept in step with meta1124 by hand: its shapes, the GSM8K gate,
 # range ratio 0.8.
 #
-# One layout per layout x shape, each serving the recipe's per-shape variant (variant 32k/128k/1m,
-# -tp2-32k/...: base1126-1m etc.), which carries the server settings that shape needs (KK's d21-01 recipe:
+# One plan per layout/shape combination, serving the recipe's variant (32k/128k/1m or
+# tp2-32k/tp2-128k/tp2-1m). Each carries the settings that shape needs (KK's d21-01 recipe:
 # honored mem fraction, a request cap that keeps the sliding-window pool small, context length and, for 1M, the
 # YaRN override).  Until 11-26 the suite instead set --context-length 1049088 and no request cap on every server:
 # the uncapped default (2048) sized the sliding-window pool at ~1.05M tokens and, with stock SGLang's 0.85 scaling,

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Push a branch to a fork safely. Two modes:
+# Push a fork branch with explicit creation or replacement semantics:
 #
 #   MODE=new    -- first push of a branch; refuses if it already exists remotely.
 #   MODE=amend  -- replace an existing branch; --force-with-lease pinned to LEASE,
@@ -11,19 +11,15 @@
 #     bash ${AKAO_REPO_ROOT:-/root/akao-workflow}/skills/worker/scripts/safe_push.sh 2>&1 \
 #     | sed "s|$GH_TOKEN|<token>|g"
 #
-# Guards, in the order they matter:
-#  * `git fetch mine` BEFORE the push. A freshly-added remote has no
-#    refs/remotes/mine/*, so pre-commit's pre-push hook would fall back to
-#    --all-files (whole-repo run, fails on files you never touched). Fetching
-#    gives the hook a real exclude set.
-#  * root-ancestor guard: if the hook's range would start at a root commit, the
-#    fetch did not help and the push is refused rather than running --all-files.
-#  * MODE=amend uses --force-with-lease pinned to the sha you based on, NOT a bare
-#    --force and NOT a lease inferred from a remote-tracking ref -- a PR branch can
-#    move between rounds, and a blind force would destroy whatever arrived.
-#  * token scrub on EXIT (even on failure). In a worktree the token lands in the
-#    SHARED config (git-common-dir), and the local .git is a pointer FILE -- so
-#    resolve --git-common-dir and grep THAT, matching @github.com too.
+# Guards:
+#  * Fetch fork refs before pushing. New remotes lack tracking refs, which makes
+#    pre-commit's pre-push hook fall back to --all-files and check unrelated files.
+#  * Refuse a hook range starting at a root commit; fetching did not bound it.
+#  * MODE=amend pins --force-with-lease to the supplied SHA, not a tracking ref.
+#    Refuse a moved branch so replacement cannot discard intervening work.
+#  * Remove the token remote on EXIT, including failure. Worktrees share config
+#    under --git-common-dir; their local .git is a pointer file. Check the shared
+#    config for token patterns and credential-bearing @github.com URLs.
 set -eu
 
 WT="${WT:?set WT to the repo path}"

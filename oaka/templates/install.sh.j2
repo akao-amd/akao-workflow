@@ -4,8 +4,8 @@
 # library's {{ stacks }}{% if description %}:
 #   {{ description | comment }}{% endif %}
 
-# scripts/stack.sh runs it inside the tree, with checkout, cleaning, restoring the files it
-# edits and verifying the result around it; by hand that is all yours:
+# scripts/stack.sh handles checkout, cleaning, restoration of recipe-edited files, and
+# verification. Running this recipe directly leaves those steps to the caller:
 #   cd <tree> && TREE=$PWD SP=<site-packages> STATE=<dir> GPU_ARCH=<gfx...> bash {{ self_path }}
 set -euo pipefail
 : "${TREE:?}" "${SP:?}" "${STATE:?}" "${GPU_ARCH?}"

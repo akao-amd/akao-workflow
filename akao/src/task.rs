@@ -1,9 +1,9 @@
 //! `akao task <nick> <name> <desc>`: make a worker's next task dir, `<root>/<NNNN>_<desc>`,
 //! optionally with the controller's brief in it as BRIEF.md, and print its path.
 //!
-//! The root is the container's own (`$AKAO_ARTIFACT_ROOT`, else the working directory every
-//! `docker exec` starts in, if under /<year>/), read inside the container, so it is right
-//! whatever the week.  The last line of output is `task dir <path>`.
+//! Read the root inside the container: `$AKAO_ARTIFACT_ROOT`, or the working directory
+//! used by `docker exec` if it is under /<year>/.  This preserves the container's root
+//! across week changes.  The last output line is `task dir <path>`.
 
 use crate::exec::{q, Runner};
 use crate::state;
@@ -21,8 +21,8 @@ pub struct Options {
     pub brief: Option<String>,
 }
 
-/// bash, in the container: `$1` the number or empty, `$2` the description, `$3` 1 to read
-/// BRIEF.md from stdin, `$4` 1 to only print the dir it would make.
+/// Container-side bash: `$1` is the number or empty; `$2` is the description.
+/// `$3 = 1` reads BRIEF.md from stdin; `$4 = 1` prints the planned directory without creating it.
 const SCRIPT: &str = r#"set -e
 root=$AKAO_ARTIFACT_ROOT
 if [ -z "$root" ]; then
@@ -108,9 +108,9 @@ pub fn run(state: &state::State, r: &Runner, opts: &Options) -> Result<()> {
         ]);
         argv
     };
-    // Its path first, read-only: the dry run's answer, and a taken number fails here.  Then
-    // made with that number, checked again next to the mkdir: best effort against a second
-    // controller making a task in the same root meanwhile (one controller drives a worker).
+    // Probe the path without changes; reject an occupied number and return this path for
+    // dry runs.  On creation, recheck the same number immediately before mkdir.
+    // This is best-effort against concurrent controllers; normally one drives each worker.
     let dir = r
         .query(&exec(&number, false, false, true))
         .with_context(|| format!("cannot read {container}'s artifact root on {}", host.nick))?;

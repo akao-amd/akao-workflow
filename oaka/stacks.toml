@@ -1,13 +1,12 @@
-# Packages oaka may swap: a plan's [stack.<name>] installs <name> from a git tree at a commit
-# (or several commits, for A-B-A and bisect).  Reference: $AKAO_REPO_ROOT/oaka/README.md.
+# Swappable packages: a plan's [stack.<name>] selects a git tree and revision, revision
+# list (including A-B-A), or bisect range. Reference: $AKAO_REPO_ROOT/oaka/README.md.
 #
-# Per package: `repo` (the plan's trees are worktrees of it), `module` (must import from
-# inside the tree after the install), `restore` (tracked files the install edits in place),
-# `install` (bash, run in the tree with TREE, SP, STATE, GPU_ARCH set: one recipe, or a
-# table with one per GPU arch where the build differs, `"gfx942 gfx950" = ...`; an arch
-# without a key has no recipe and `oaka check` says so), `pythonpath` (put the tree first on the
-# servers' PYTHONPATH, for packages the image itself puts there), and `clean`: what may be
-# deleted before an install at the cost of a rebuild, when the plan asks for it.
+# Fields: `repo` owns the plan's worktrees; `module` must import from the installed tree;
+# `restore` lists tracked files edited by the recipe; `pythonpath` puts the tree before
+# image checkouts on the servers' import path; `clean` lists disposable caches.
+# `install` is bash run in the tree with TREE, SP, STATE and GPU_ARCH set: either one
+# recipe or an arch-keyed table (`"gfx942 gfx950" = ...`). Missing arch keys mean no
+# supported recipe; `oaka check` reports them.
 #
 # Packages install in this file's order, which is their dependency order: Triton, then
 # AITER (built against the installed Triton), then SGLang.  (rocm.Dockerfile installs
@@ -146,20 +145,20 @@ fi
 paths = ["~/.aiter", "~/.flydsl"]
 tree = ["aiter/jit/build", "aiter/jit/*.so", "**/__pycache__"]
 
-# SGLang, converted from the sglang-dev skill's (retired in ww42) scripts/install_tree.sh (ww40-41), which
-# swapped 600 commits during the ww40 bisect.  What it learned, kept here:
-# - A different revision does not need a different image: install its tree over the
-#   image's.  The tree must be a `git worktree` of the image's checkout (shared objects);
-#   `git worktree move` across devices fails, remove and re-add instead.
+# SGLang: converted from the retired sglang-dev skill's scripts/install_tree.sh (ww40-41;
+# skill retired in ww42). That script swapped 600 commits during the ww40 bisect.
+# Lessons retained in this recipe:
+# - Install revision-specific trees over the image's packages, without changing images.
+#   Use a `git worktree` of the image checkout to share objects. Worktrees cannot be
+#   moved across devices with `git worktree move`; remove and re-add them instead.
 # - Two installs, as the Dockerfile does: sgl_kernel (AOT HIP kernels, a regular install)
 #   and the Python package (editable, --no-deps: every dependency is pinned by the image,
 #   and letting pip resolve moves torch/triton under you).
 # - The AOT build takes minutes, so it reruns only when python/sglang/kernels/aot changed
 #   (its git tree hash, plus the diff when the tree has local edits there).
-# - Import races: the AOT egg dir is version-named, so two eggs at once means the first
-#   easy-install.pth line silently wins and pins stale kernels against new Python; every
-#   old egg and its .pth line go before a rebuild.  A plain site-packages/sgl_kernel dir
-#   beats any egg, so it is moved aside after a rebuild.
+# - Multiple version-named AOT eggs let the first easy-install.pth entry silently pair
+#   stale kernels with new Python. Purge old eggs and their .pth entries before rebuilding;
+#   move plain site-packages/sgl_kernel aside afterwards because it outranks eggs.
 # - The image's own sgl_kernel is copied once to sgl_kernel.bak_pristine before the first
 #   swap: that copy is what recovers the container.
 # - sglang.__version__ (setuptools_scm) is not evidence of what runs; the import path and

@@ -103,7 +103,7 @@ fn open_targets_the_exact_session_and_passes_environment_and_quoted_resume_argum
 #[test]
 fn open_latest_uses_the_current_session_and_dry_run_creates_no_window() {
     let s = sandbox("open-latest");
-    // An existing ~/.claude.json keeps what it holds; only the repo's trust record is added.
+    // Preserve existing ~/.claude.json data; add only the repo's trust record.
     fs::create_dir_all(s.path("home")).unwrap();
     fs::write(
         s.path("home/.claude.json"),

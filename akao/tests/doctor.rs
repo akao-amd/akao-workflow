@@ -1,5 +1,5 @@
-//! `akao doctor` against a scratch AKAO_CONFIG_ROOT: it passes on a sound setup and names
-//! what is wrong otherwise.  Needs /usr/bin/ssh (only `ssh -G`, no network).
+//! Test `akao doctor` against a scratch AKAO_CONFIG_ROOT: valid setups pass; failures
+//! identify the problem.  Requires /usr/bin/ssh for `ssh -G` only; no network.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -9,7 +9,7 @@ use std::process::{Command, Output};
 /// The PATH wrapper (utils/ssh), as installed in ~/.local/bin and the home template.
 const SSH_WRAPPER: &str = include_str!("../../utils/ssh");
 
-/// The wrapper before it turned off a host's RemoteCommand for calls with a command.
+/// Legacy wrapper that did not disable a host's RemoteCommand for command-bearing calls.
 const OLD_SSH_WRAPPER: &str = r#"#!/bin/bash
 cfg="${AKAO_CONFIG_ROOT:+$AKAO_CONFIG_ROOT/.ssh/config}"
 if [ -n "$cfg" ] && [ -f "$cfg" ]; then

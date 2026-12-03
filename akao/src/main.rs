@@ -15,8 +15,8 @@ use state::{Host, State};
 
 /// Local driver: initialize and control worker containers on remote boxes.
 ///
-/// State lives in $AKAO_CONFIG_ROOT, else the checkout's .state/ (config.toml, hosts.tsv,
-/// .ssh/, container_home/).
+/// State lives in $AKAO_CONFIG_ROOT or, if unset, the checkout's .state/
+/// (config.toml, hosts.tsv, .ssh/, container_home/).
 #[derive(Parser)]
 #[command(version = concat!(env!("CARGO_PKG_VERSION"), " (", env!("AKAO_GIT_SHA"), ")"))]
 struct Cli {
@@ -32,8 +32,8 @@ enum Cmd {
     /// local path.  The source basename is placed inside the destination directory.
     /// Files are always overwritten; nothing is deleted.
     ///
-    /// A destination of `nick:` alone keeps the source's path, so the boxes' trees still merge
-    /// when rsync'd together.  That is the normal use:
+    /// A destination of `nick:` alone preserves the source's relative path, so the boxes'
+    /// trees still merge when rsync'd together.  Typical use:
     ///
     ///   akao cp h21-5:ww42/a0/0003_x f19-17:      # -> f19-17:ww42/a0/0003_x
     ///
@@ -59,8 +59,9 @@ enum Cmd {
         nick: String,
         /// Container name, without the akao_ prefix
         name: String,
-        /// The container's image; required for a new container.  Omitted, an existing
-        /// akao_<name> keeps the image it runs (a refresh); one running another image fails
+        /// Container image; required for a new container.  If omitted, refresh an existing
+        /// akao_<name> with its current image.  Fails if an existing container does not match
+        /// the requested image
         #[arg(long)]
         image: Option<String>,
         #[command(flatten)]
@@ -84,33 +85,33 @@ enum Cmd {
         #[arg(long)]
         dry_run: bool,
     },
-    /// Make a worker's next task dir <root>/<NNNN>_<desc>, optionally with a brief in it
+    /// Create a worker's next task dir <root>/<NNNN>_<desc>, optionally with a brief
     ///
-    /// <root> is the container's artifact root; NNNN the highest number there plus one
-    /// (0001 if none), or --number.  Prints the dir: the one to name in the task message
-    /// and to open the worker's agent in (`akao open --cwd`).
+    /// <root> is the container's artifact root.  NNNN is the highest number there plus one
+    /// (0001 if none), or --number.  Prints the directory to name in the task message
+    /// and use for the worker's agent (`akao open --cwd`).
     Task {
         /// Host nick (a row in hosts.tsv)
         nick: String,
         /// Container name, without the akao_ prefix
         name: String,
-        /// What the task is, the dir name's tail ([A-Za-z0-9][A-Za-z0-9._-]*)
+        /// Task description used as the dir name's tail ([A-Za-z0-9][A-Za-z0-9._-]*)
         desc: String,
         /// The task number to use (four digits, e.g. one the user gave), not the next one
         #[arg(long, value_name = "NNNN")]
         number: Option<String>,
-        /// A file of this machine to put into the task dir as BRIEF.md
+        /// Local file to copy into the task dir as BRIEF.md
         #[arg(long, value_name = "FILE")]
         brief: Option<String>,
-        /// Print the dir it would make, and make nothing
+        /// Print the directory that would be created, without creating it
         #[arg(long)]
         dry_run: bool,
     },
-    /// Open the worker's agent (claude in akao_<name>) in a new window <name> of this tmux
+    /// Open the worker's agent (claude in akao_<name>) in a new tmux window named <name>
     ///
     /// The window runs `docker -H ssh://<nick> exec -it akao_<name> bash -lc 'exec claude
-    /// --add-dir $AKAO_REPO_ROOT'` with this AKAO_CONFIG_ROOT.  Refused when the session has a
-    /// window of that name already.  The agent's trust dialog and the handshake are yours.
+    /// --add-dir $AKAO_REPO_ROOT'` with this AKAO_CONFIG_ROOT.  Fails if the session already
+    /// has a window with that name.  Handle any agent trust dialog and the handshake yourself.
     Open {
         /// Host nick (a row in hosts.tsv)
         nick: String,
@@ -119,7 +120,7 @@ enum Cmd {
         /// Start the agent in this directory of the container (a task dir from `akao task`)
         #[arg(long, value_name = "DIR")]
         cwd: Option<String>,
-        /// Resume the latest conversation of that directory (`claude --continue`)
+        /// Resume that directory's latest conversation (`claude --continue`)
         #[arg(long = "continue", conflicts_with = "resume")]
         resume_latest: bool,
         /// Resume this conversation (`claude --resume <id>`)
@@ -132,12 +133,12 @@ enum Cmd {
         #[arg(long)]
         dry_run: bool,
     },
-    /// A worker for one InferenceX benchmark config (init with its image, plus a brief)
+    /// Prepare a worker for one InferenceX benchmark config (init with its image, plus a brief)
     ///
-    /// Reads the entries of InferenceX's *master.yaml from this machine's clone (config
-    /// infx_local) at --rev; or, with --dashboard, what the InferenceX dashboard measured
-    /// (config infx_dashboard): a curve's latest run, its image, the commit it ran at and
-    /// the server logs.  Without a host, lists the matches or previews the brief.
+    /// Reads InferenceX *master.yaml entries at --rev from this machine's clone (config
+    /// infx_local).  With --dashboard, reads measured results instead (config infx_dashboard):
+    /// a curve's latest run, its image, commit and server logs.
+    /// Without a host, lists matches or previews the brief.
     #[command(
         after_help = "Examples:\n  akao mirror --conf gptoss,mi355 --rev 4699ab81a^     # list\n  \
                             akao mirror h21-17 --conf gptoss,mi355,atom --rev 4699ab81a^\n  \
@@ -145,7 +146,7 @@ enum Cmd {
                             akao mirror n10-17 --dashboard --conf gptoss,mi355,vllm"
     )]
     Mirror {
-        /// Host nick to bring the worker up on; omit to list or preview
+        /// Host nick for the worker; omit to list or preview
         nick: Option<String>,
         /// Container name, without the akao_ prefix [default: the entry's name]
         name: Option<String>,
@@ -153,10 +154,10 @@ enum Cmd {
         /// model), or the entry's full name
         #[arg(long, value_name = "TERMS")]
         conf: String,
-        /// InferenceX revision to read the configs at
+        /// InferenceX revision from which to read configs
         #[arg(long, default_value = "HEAD", conflicts_with = "dashboard")]
         rev: String,
-        /// Mirror what the InferenceX dashboard measured, not a config of this machine's clone
+        /// Mirror measured InferenceX dashboard results instead of this machine's clone config
         #[arg(long)]
         dashboard: bool,
         /// The dashboard's data as of this date (YYYY-MM-DD) [default: the latest]
@@ -181,7 +182,7 @@ enum Cmd {
 /// What `init` and `mirror` share.
 #[derive(clap::Args)]
 struct InitFlags {
-    /// Work week of the artifact root /<year>/<week>/<name> [default: ISO week of today]
+    /// Work week in the artifact root /<year>/<week>/<name> [default: today's ISO week]
     #[arg(long, conflicts_with = "artifact_root")]
     week: Option<String>,
     /// The worker's artifact root, under /<year>/ [default: /<year>/<week>/<name>];

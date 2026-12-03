@@ -70,27 +70,21 @@ arch = []
 [variant.trace.args]
 enable-mixed-chunk = false
 
-# gpt-oss-120b/base1126-32k: base1126 (TP1) at the meta1124 32k shape (32768/1024).  The minimal per-shape changes of KK's d21-01 SLA recipe
+# Shape variants (32k, 128k, 1m and their TP2 compositions) use KK's d21-01 SLA settings
 # (sync-gpt-oss ref/gptoss_sla_d21_repro_results.tar.gz, REPRO.md / remote/b1111/v2/start_server.sh, 2026-11-25),
 # made 2026-11-26 after the first meta1124-mi450 run on d21-02 was KV-pool-limited (0001_meta1124_bench there):
 #   SGLANG_AITER_HONOR_EXPLICIT_MEM_FRACTION=1  stock SGLang scales --mem-fraction-static by 0.85 for aiter above
 #       8k context (0.9 -> 0.765); KK keeps 0.9: a TP1 partition's full pool 2.30M -> ~3.4M fp8 tokens.
 #   --max-running-requests stays capped (base1126's 128 unless said here): the sliding-window pool is sized from it,
 #       and the uncapped default (2048) took ~1.05M tokens of KV from the full pool.
-#   32k: the default context (131072) and base1126's cap 128, which admits TP1x2's GBS 84.
+# gpt-oss-120b/base1126-32k (32768/1024): default context 131072 and request cap 128 admit TP1x2's GBS 84.
 [variant.32k]
 description = "gpt-oss-120b/base1126 at meta1124 32k (32768/1024): KK's per-shape settings"
 [variant.32k.env]
 SGLANG_AITER_HONOR_EXPLICIT_MEM_FRACTION = "1"
 
-# gpt-oss-120b/base1126-128k: base1126 (TP1) at the meta1124 128k shape (131072/1024).  The minimal per-shape changes of KK's d21-01 SLA recipe
-# (sync-gpt-oss ref/gptoss_sla_d21_repro_results.tar.gz, REPRO.md / remote/b1111/v2/start_server.sh, 2026-11-25),
-# made 2026-11-26 after the first meta1124-mi450 run on d21-02 was KV-pool-limited (0001_meta1124_bench there):
-#   SGLANG_AITER_HONOR_EXPLICIT_MEM_FRACTION=1  stock SGLang scales --mem-fraction-static by 0.85 for aiter above
-#       8k context (0.9 -> 0.765); KK keeps 0.9: a TP1 partition's full pool 2.30M -> ~3.4M fp8 tokens.
-#   --max-running-requests stays capped (base1126's 128 unless said here): the sliding-window pool is sized from it,
-#       and the uncapped default (2048) took ~1.05M tokens of KV from the full pool.
-#   --context-length 132096 (ISL 131072 + 1024), with SGLANG_ALLOW_OVERWRITE_LONGER_CONTEXT_LEN=1 as KK.
+# gpt-oss-120b/base1126-128k (131072/1024): the shared shape settings above, plus context length 132096
+# (ISL 131072 + OSL 1024) and SGLANG_ALLOW_OVERWRITE_LONGER_CONTEXT_LEN=1, as in KK's recipe.
 [variant.128k]
 description = "gpt-oss-120b/base1126 at meta1124 128k (131072/1024): KK's per-shape settings"
 [variant.128k.env]
@@ -99,13 +93,7 @@ SGLANG_ALLOW_OVERWRITE_LONGER_CONTEXT_LEN = "1"
 [variant.128k.args]
 context-length = 132096
 
-# gpt-oss-120b/base1126-1m: base1126 (TP1) at the meta1124 1M shape (1048576/256).  The minimal per-shape changes of KK's d21-01 SLA recipe
-# (sync-gpt-oss ref/gptoss_sla_d21_repro_results.tar.gz, REPRO.md / remote/b1111/v2/start_server.sh, 2026-11-25),
-# made 2026-11-26 after the first meta1124-mi450 run on d21-02 was KV-pool-limited (0001_meta1124_bench there):
-#   SGLANG_AITER_HONOR_EXPLICIT_MEM_FRACTION=1  stock SGLang scales --mem-fraction-static by 0.85 for aiter above
-#       8k context (0.9 -> 0.765); KK keeps 0.9: a TP1 partition's full pool 2.30M -> ~3.4M fp8 tokens.
-#   --max-running-requests stays capped (base1126's 128 unless said here): the sliding-window pool is sized from it,
-#       and the uncapped default (2048) took ~1.05M tokens of KV from the full pool.
+# gpt-oss-120b/base1126-1m (1048576/256): the shared shape settings above, plus:
 #   --context-length 1052672 (1048576 + 4096) and KK's YaRN override: max_position_embeddings 1052672, rope factor
 #       257 over the original 4096 (the model ships 131072 = factor 32), so 1M positions are scaled, not only allowed;
 #       with SGLANG_ALLOW_OVERWRITE_LONGER_CONTEXT_LEN=1.
@@ -124,9 +112,8 @@ enable-mixed-chunk = false
 context-length = 1052672
 json-model-override-args = '{"max_position_embeddings":1052672,"rope_scaling":{"rope_type":"yarn","factor":257.0,"original_max_position_embeddings":4096,"beta_fast":32.0,"beta_slow":1.0,"truncate":false}}'
 
-# gpt-oss-120b/base1126 at TP2: both partitions of one DPX GPU.  The TP2 layout of base1126 (TP1 recipe: read
-# base1126.toml first, then base1111.toml [variant.tp2]).  Extends gpt-oss-120b/base1111-tp2 with base1126's deltas, which are
-# the same as at TP1:
+# gpt-oss-120b/base1126 at TP2: both partitions of one DPX GPU. Inherits base1111.toml [variant.tp2]
+# (legacy name gpt-oss-120b/base1111-tp2) and this file's top-level deltas, shared by TP1 and TP2:
 #   AITER_GFX1250_UA3D_NHD_CFG dropped: the TP2 chain sets it too (from perf1101); no reader in stock AITER or in
 #       #7743, which ships the same values as its default for D<=64 decode.
 #   Everything else as base1111-tp2: custom all-reduce on (disable-custom-all-reduce = false), fp8_e4m3 KV with the
@@ -157,47 +144,23 @@ arch = []
 [variant.tp2-trace.args]
 cuda-graph-backend-prefill = "disabled"
 
-# gpt-oss-120b/base1126-tp2-32k: base1126-tp2 at the meta1124 32k shape (32768/1024).  The minimal per-shape changes of KK's d21-01 SLA recipe
-# (sync-gpt-oss ref/gptoss_sla_d21_repro_results.tar.gz, REPRO.md / remote/b1111/v2/start_server.sh, 2026-11-25),
-# made 2026-11-26 after the first meta1124-mi450 run on d21-02 was KV-pool-limited (0001_meta1124_bench there):
-#   SGLANG_AITER_HONOR_EXPLICIT_MEM_FRACTION=1  stock SGLang scales --mem-fraction-static by 0.85 for aiter above
-#       8k context (0.9 -> 0.765); KK keeps 0.9: a TP1 partition's full pool 2.30M -> ~3.4M fp8 tokens.
-#   --max-running-requests stays capped (base1126's 128 unless said here): the sliding-window pool is sized from it,
-#       and the uncapped default (2048) took ~1.05M tokens of KV from the full pool.
-#   32k: the default context; --max-running-requests 192 (KK's TP2 32k) so GBS 168 is admitted.
+# gpt-oss-120b/base1126-tp2-32k (32768/1024): compose TP2 with the shared 32k settings above.
+# Keep the default context; raise --max-running-requests to 192 (KK's TP2 32k) to admit GBS 168.
 [variant.tp2-32k]
 from = ["tp2", "32k"]
 description = "gpt-oss-120b/base1126-tp2 at meta1124 32k (32768/1024): KK's per-shape settings"
 [variant.tp2-32k.args]
 max-running-requests = 192
 
-# gpt-oss-120b/base1126-tp2-128k: base1126-tp2 at the meta1124 128k shape (131072/1024).  The minimal per-shape changes of KK's d21-01 SLA recipe
-# (sync-gpt-oss ref/gptoss_sla_d21_repro_results.tar.gz, REPRO.md / remote/b1111/v2/start_server.sh, 2026-11-25),
-# made 2026-11-26 after the first meta1124-mi450 run on d21-02 was KV-pool-limited (0001_meta1124_bench there):
-#   SGLANG_AITER_HONOR_EXPLICIT_MEM_FRACTION=1  stock SGLang scales --mem-fraction-static by 0.85 for aiter above
-#       8k context (0.9 -> 0.765); KK keeps 0.9: a TP1 partition's full pool 2.30M -> ~3.4M fp8 tokens.
-#   --max-running-requests stays capped (base1126's 128 unless said here): the sliding-window pool is sized from it,
-#       and the uncapped default (2048) took ~1.05M tokens of KV from the full pool.
-#   --context-length 132096 (ISL 131072 + 1024), with SGLANG_ALLOW_OVERWRITE_LONGER_CONTEXT_LEN=1 as KK.
+# gpt-oss-120b/base1126-tp2-128k (131072/1024): compose TP2 with the 128k variant above;
+# the same context length 132096 and long-context opt-in apply.
 [variant.tp2-128k]
 from = ["tp2", "128k"]
 description = "gpt-oss-120b/base1126-tp2 at meta1124 128k (131072/1024): KK's per-shape settings"
 
-# gpt-oss-120b/base1126-tp2-1m: base1126-tp2 at the meta1124 1M shape (1048576/256).  The minimal per-shape changes of KK's d21-01 SLA recipe
-# (sync-gpt-oss ref/gptoss_sla_d21_repro_results.tar.gz, REPRO.md / remote/b1111/v2/start_server.sh, 2026-11-25),
-# made 2026-11-26 after the first meta1124-mi450 run on d21-02 was KV-pool-limited (0001_meta1124_bench there):
-#   SGLANG_AITER_HONOR_EXPLICIT_MEM_FRACTION=1  stock SGLang scales --mem-fraction-static by 0.85 for aiter above
-#       8k context (0.9 -> 0.765); KK keeps 0.9: a TP1 partition's full pool 2.30M -> ~3.4M fp8 tokens.
-#   --max-running-requests stays capped (base1126's 128 unless said here): the sliding-window pool is sized from it,
-#       and the uncapped default (2048) took ~1.05M tokens of KV from the full pool.
-#   --context-length 1052672 (1048576 + 4096) and KK's YaRN override: max_position_embeddings 1052672, rope factor
-#       257 over the original 4096 (the model ships 131072 = factor 32), so 1M positions are scaled, not only allowed;
-#       with SGLANG_ALLOW_OVERWRITE_LONGER_CONTEXT_LEN=1.
-#   enable-mixed-chunk off (user, 11-26): with it on, each running 1M request decodes inside the next requests'
-#       64-chunk prefills and finishes ~4 prefills later, so TP2 never had more than 4 decoding (clean max c 3 of
-#       GBS 8).  Off, decode waits until every prefill is done and the whole batch decodes together (GB300 runs this
-#       way): TP2 1M c 8, 286.1 tok/s, 28.0 ms (d21-02 meta1124_mi450/0003); TP1x2 1M unchanged at c 3 (307 vs 309
-#       tok/s), its KV pool (3.39M tokens) holds 3 x 1.05M, not 4.  The cost: no token is generated until all prefills end.
+# gpt-oss-120b/base1126-tp2-1m (1048576/256): compose TP2 with the 1m variant above, including its
+# context 1052672, YaRN override and disabled mixed chunk. That variant's comments retain the
+# TP2 c8 measurement (d21-02 meta1124_mi450/0003) and the TP1x2 KV-capacity limit.
 [variant.tp2-1m]
 from = ["tp2", "1m"]
 description = "gpt-oss-120b/base1126-tp2 at meta1124 1M (1048576/256): KK's per-shape settings, mixed chunk off"

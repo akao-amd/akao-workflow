@@ -1,9 +1,9 @@
 //! `akao rm <nick> <name>...`: retire workers — stop and remove akao_<name> on a box, and with
 //! `--home` its container home.  Artifact roots under /<year> are never touched.
 //!
-//! Like init, every step checks first: an absent container (a successful `ps -a` that does not
-//! list it) is reported, not an error, so running it again finishes what an earlier run left.
-//! A failure with one name does not stop the others; the command fails at the end.
+//! Like init, every step checks first.  Absence, confirmed by a successful `ps -a`,
+//! is reported without error, so reruns finish partial retirement.
+//! Failure for one name does not stop the others; the command fails after processing all names.
 
 use crate::exec::{escalate, q, Runner};
 use crate::state::{self, State};
@@ -108,7 +108,7 @@ fn retire_with_limits(d: &Docker, nick: &str, c: &str, gone_within: Duration, po
         return Ok(true);
     }
     let start = Instant::now();
-    // Only a stop leaves an rm still to send.
+    // After stop (unlike rm), explicit removal may still be needed.
     let mut removed = !matches!(status.as_str(), "running" | "restarting");
     while let Some(now) = d.status(c, &id)? {
         if start.elapsed() > gone_within {
@@ -174,8 +174,8 @@ pub fn run(state: &State, r: &Runner, opts: &Options) -> Result<()> {
     }
 
     if opts.home {
-        // Every container on the box, stopped and foreign ones too: a home one of them still
-        // mounts (or a dir above or below it) stays.  No census, no deletion.
+        // Check every container, including stopped and unrelated ones.  Preserve a home
+        // if any mounts it or a directory above or below it.  No census, no deletion.
         let ids = r.query(&d.argv(&["ps", "-aq"]))?;
         let ids: Vec<&str> = ids.split_whitespace().collect();
         let mounted = if ids.is_empty() {

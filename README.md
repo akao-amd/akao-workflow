@@ -1,20 +1,31 @@
 # akao-workflow
 
-Two CLI tools for driving worker containers on remote boxes from the local console
-(intent and decisions: [SPEC.md](SPEC.md)). Target: `x86_64-unknown-linux-gnu`; `oaka` is
-also built static for `x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl` (the ARM64
-GB300 trays), so it runs in any worker image.
+Two CLI tools control worker containers on remote Linux hosts from a **controller
+console**:
 
-- `akao` — local driver (this README).
-- `oaka` — inside a worker: plan generator and script compiler (see below).
+- `akao` runs on the controller console and manages workers, briefs and artifact copies.
+  This README covers its usage and deployment.
+- `oaka` runs inside a worker container and compiles benchmark plans into standalone
+  scripts. See the [worker reference](oaka/README.md#workflow).
 
-Testing: `cargo test` (hermetic, ~30 s); real-GPU smoke in [TEST.md](TEST.md).
-`akao doctor` (console) and `oaka doctor` (worker) check a machine's prerequisites.
+The controller console is distinct from the remote host, its worker containers and
+the personal Windows Cursor counterpart. [Roles](CLAUDE.md#the-two-roles),
+[artifact layout](CLAUDE.md#where-you-are) and
+[local/remote delegation](CLAUDE.md#local-and-remote-agents) have one shared contract
+in `CLAUDE.md`. For code changes, use [DEVELOPMENT.md](DEVELOPMENT.md#build--test);
+for `cargo test`, use the [hermetic checks](TEST.md#1-hermetic-cargo-test-30-s-no-gpu-no-network);
+for GPU validation, use the [smoke test](TEST.md#2-real-gpu-smoke-2-min).
+[SPEC.md](SPEC.md) records design reasons.
+
+The primary build target is `x86_64-unknown-linux-gnu`. Static `oaka` builds target
+`x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl` (the ARM64 GB300 trays),
+avoiding a dependency on the worker image's glibc. `akao doctor` checks console
+prerequisites; `oaka doctor` checks worker prerequisites.
 
 ## Dev environment (the console)
 
-`akao` runs here from the repo; `oaka` reaches workers through their clones of it, which
-`akao init` ships (with the hook's static binary).  Set up once per clone:
+Run `akao` from the controller console's checkout. `akao init` delivers a separate
+clone and the hook-built static `oaka` to each worker. Set up once per console clone:
 
 ```bash
 rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl   # static oaka, any worker image
@@ -24,49 +35,54 @@ ln -sf "$PWD/target/release/akao" ~/.local/bin/akao
 akao doctor                                      # the state: .state/ here, or $AKAO_CONFIG_ROOT
 ```
 
-`~/.local/bin` must come before `/usr/bin` on PATH: it also holds the `ssh` wrapper that
-makes docker's `ssh://` contexts read akao's `.ssh/config` (`akao doctor` checks it).
+`~/.local/bin` must precede `/usr/bin` on PATH. It also holds the `ssh` wrapper that
+makes Docker's `ssh://` contexts read akao's `.ssh/config`; `akao doctor` checks this.
 
-**After every commit** the hook (`.githooks/post-commit`) refreshes both tools:
+After each commit, [`.githooks/post-commit`](.githooks/post-commit) rebuilds the tools.
+The delivery paths are:
 
-| Built | Lands in | Reaches |
+| Component | Console location | Worker delivery |
 |---|---|---|
-| `akao`, release | `target/release/akao` | you, through the symlink above |
-| `oaka`, static musl | `oaka/bin/oaka` (x86_64) and `oaka/bin/oaka.aarch64` (the GB300 trays) in this checkout (git-ignored) | workers, at their next `akao init` (step 8 puts it into the worker's clone, step 9 links it onto PATH) |
-| `CLAUDE.md`, skills, `utils/`, oaka's library (`oaka/profiles`, `oaka/stacks.toml`) | nowhere: read in place from this checkout (`$AKAO_REPO_ROOT`) | workers, at their next `akao init` (step 8 updates the worker's own clone) |
+| Release `akao` | `target/release/akao`, used through the symlink above | Console only |
+| Static musl `oaka` | `oaka/bin/oaka` (x86_64) and `oaka/bin/oaka.aarch64` (ARM64 GB300), git-ignored | Init step 8 installs the matching binary in the worker's clone; step 9 links it onto PATH |
+| `CLAUDE.md`, skills, `utils/`, oaka library (`oaka/profiles`, `oaka/suites`, `oaka/stacks.toml`) | Read in place from `$AKAO_REPO_ROOT` | Init step 8 updates the worker's own clone |
 
-So a worker gets a new `oaka`, committed skills and `utils/local_agent.py` only when
-`akao init` runs again for it without `--skip-setup`. Do not refresh a measuring worker:
-idempotent setup still changes its tools. Both tools print the commit they were
-built from: `akao --version`, `oaka --version`.  Code that was not committed is in neither:
-`cargo build` alone only refreshes `target/`.
+Workers receive updated `oaka`, committed skills and `utils/local_agent.py` only on
+their next `akao init` without `--skip-setup`. Do not refresh a worker while it is
+measuring: idempotent setup still changes its tools. `akao --version` and
+`oaka --version` report their build commits. Only committed repository history
+travels; `cargo build` alone updates `target/`, not the deployable `oaka/bin/`
+copies. A failed hook build leaves the corresponding binary stale and reports
+the failure.
 
 ## State
 
-Everything lives in the config root: `$AKAO_CONFIG_ROOT` when set, else `.state/` in this
-checkout (`$AKAO_REPO_ROOT/.state`, git-ignored: it holds private keys).  `akao config ls`
-and `akao doctor` name the one in use.
+Console configuration lives in `$AKAO_CONFIG_ROOT` when set, otherwise in
+`$AKAO_REPO_ROOT/.state`. This git-ignored directory holds private keys.
+`akao config ls` and `akao doctor` report the config root in use.
 
-| File | Content |
+| Path | Content |
 |---|---|
-| `config.toml` | `deploy_src` (default `/<year>`), `deploy_paths` (extra paths under `deploy_src` to ship to every box; none by default: `CLAUDE.md`, the skills, `utils/` and oaka come from the repo), `infx_repo`, `infx_local` (this machine's InferenceX clone, for `akao mirror`; default `/<year>/nocopy/InferenceX`), `infx_dashboard` and `infx_snapshot` (the dashboard and the GitHub tarball URL of a commit, for `akao mirror --dashboard`) |
-| `hosts.tsv` | one row per box: `nick model_path docker_sock host_home rest`; `-` = default (no image: `akao init --image` names it) |
-| `container_home/` | home template, copied once per container to `<host_home>/container_home/akao_<name>` |
-| `.ssh/` | `config` (how to reach the boxes: host names, logins, `IdentityFile`s; `-F`'d to every ssh) and the private keys it names (`akao doctor` checks they exist) |
+| `config.toml` | `deploy_src` (default `/<year>`); `deploy_paths` (extra paths under `deploy_src` delivered to every remote host, empty by default); `infx_repo`; `infx_local` (console InferenceX clone used by `akao mirror`, default `/<year>/nocopy/InferenceX`); `infx_dashboard` and `infx_snapshot` (dashboard API and commit tarball URL used by `akao mirror --dashboard`) |
+| `hosts.tsv` | One row per remote host: `nick model_path docker_sock host_home rest`. `-` means the default. Images are not stored here; `akao init --image` selects one. |
+| `container_home/` | Home template, copied once per container to `<host_home>/container_home/akao_<name>` |
+| `.ssh/` | `config` specifies host names, logins and `IdentityFile`s; akao passes it to SSH with `-F`. This directory also holds the private keys; `akao doctor` checks the referenced files. |
 
-The work year and week are not stored: they are today's ISO year and week (`2026`, `ww41`).
+`CLAUDE.md`, skills, `utils/` and oaka are delivered from the repo, not through
+`deploy_paths`. Work year and week are derived from today's ISO year and week, not
+stored in configuration; `2026` and `ww41` are examples.
 
-**The repo.**  `$AKAO_REPO_ROOT` (default `/root/akao-workflow`) is the checkout of this
-repo akao ships: its `CLAUDE.md` (the orientation every agent reads first) and the role
-skills (`skills/`) are read from it in place; every worker gets its own clone under `/root`
-(init step 8), and nothing of it is copied under `/<year>`.  Only committed work travels.
+`$AKAO_REPO_ROOT` (default `/root/akao-workflow`) identifies the checkout. Agents
+read orientation and role skills in place. Every worker receives its own clone
+under `/root` in init step 8; repository files are not copied under `/<year>`.
 
-**Artifact roots.**  Each agent keeps its numbered dirs under one directory, its *artifact
-root*: a worker's is `/<year>/<week>/<name>`, a named controller's `/<year>/<week>/controller/<name>`
-(`$AKAO_CONTROLLER=<name>`), unnamed controllers' the shared `/<year>/<week>/controller`.
-`$AKAO_ARTIFACT_ROOT` names it explicitly, and then no year/week is derived for it: on the
-console it is the controller's own (`akao config ls` and `akao doctor` show it); for a
-worker, `akao init` pins it into the container (below).
+An agent's **artifact root** holds its numbered task directories or controller
+records. The defaults are `/<year>/<week>/<name>` for a worker,
+`/<year>/<week>/controller/<name>` for a named controller (`AKAO_CONTROLLER=<name>`),
+and `/<year>/<week>/controller` for unnamed controllers. On the console,
+`AKAO_ARTIFACT_ROOT` overrides that controller's path, not a worker's root.
+Init pins each worker's own variable and root in its container. See the
+[shared artifact layout](CLAUDE.md#where-you-are) for file placement.
 
 ```bash
 akao config ls
@@ -77,77 +93,98 @@ akao host ls
 akao host rm h21-4
 ```
 
-`rest` is appended to the fixed `docker run` skeleton (`--rm --init -d --privileged`, devices,
-host network/IPC, `--shm-size=32g`, ...; on an NVIDIA box `--gpus all`, host network, IPC, `--shm-size=32g`,
-memlock/stack ulimits, `SYS_NICE`); it never replaces it. Both vendors use `--init` to reap
-orphaned worker processes. This applies when creating a container; init reuses existing ones.
+`rest` appends arguments to the fixed `docker run` skeleton; it never replaces it.
+The AMD skeleton includes `--rm --init -d --privileged`, device access, host
+network/IPC and `--shm-size=32g`. The NVIDIA skeleton includes `--gpus all`, host
+network/IPC, `--shm-size=32g`, memlock/stack ulimits and `SYS_NICE`. Both use `--init`
+to reap orphaned worker processes. These settings apply at container creation;
+init reuses existing containers with their original settings. The complete
+skeletons are in the [init developer reference](DEVELOPMENT.md#initrs--worker-setup).
 
 ## `akao init <nick> <name> [--image <tag>]`
 
-Brings up `akao_<name>` on `<nick>` from `--image`, which a new container requires: there is
-no default image, per host or global.  An existing `akao_<name>` keeps the image it runs, so
-refreshing a worker (a new clone and oaka for it: init runs again, its setup and the
-InferenceX sync included) is `akao init <nick> <name>` alone; given, `--image` must name that
-image (else init fails and names the one it runs):
+Create or refresh `akao_<name>` on remote host `<nick>`. A new container requires
+`--image`; there is no per-host or global default. Refresh an existing worker with
+`akao init <nick> <name>` to retain its image while rerunning setup, repository
+delivery and InferenceX synchronization. If supplied for an existing container,
+`--image` must match its current image; otherwise init fails and reports that image.
 
-1. resolve the nick through `ssh -G`, tell AMD (`/dev/kfd`) from NVIDIA (`/dev/nvidiactl`)
-   GPUs (NVIDIA: `--gpus all`, then the same steps; on the ARM64 GB300 trays the agents reach
-   the AMD gateway through the console: keep `utils/agent_greenhouse.sh tunnel <nick>` running),
-   and reach the box's docker (a stopped daemon is named, with the command that starts it;
-   init never starts it); if `akao_<name>` already
-   exists, it keeps its image and artifact root, and must mount `/<year>` and `/root` from
-   where hosts.tsv says (a request it cannot satisfy fails here, before the host is touched)
-2. create the artifact root under `<host_home>` and `<host_home>/container_home` on the host
-3. deploy extra paths: `tar` of `deploy_paths` (none by default) → `<host_home>/<year>`,
-   owned root:root, symlinks followed (merge, never delete; `.git`, `.claude`,
-   `__pycache__`, `*.pyc` excluded)
-4. copy the home template, unless that container's home already exists
-5. create docker context `<nick>` (`host=ssh://<nick>`) if missing, then `docker context use` it
-6. `docker run` the container, unless it already runs
-7. in the container: `apt install vim less docker.io git`, unless all are there
-8. the worker's own clone of this repo at `/root/akao-workflow` (`$AKAO_REPO_ROOT` in the
-   container): the console's branches go over as a git bundle (no network, unpushed
-   commits included); the first time it is cloned, later fetched as `console/main` and
-   fast-forwarded only while the clone is on `main`, clean and behind — a worker's own
-   commits or edits are never moved
-9. from that clone's `utils/`: `install_gh.sh`, `agent.sh --yes`; then `pip install sgl-eval`
-   and rustup into `/root/.cargo` (cargo, which `[stack.sglang]` needs; a failure of either only
-   warns) — each skipped when already present; link `oaka` into
-   `/usr/local/bin`
-10. clone InferenceX into `/<year>/nocopy/InferenceX`, or bring the box's checkout to origin's
-    latest `main` (left as is, with a warning, when that would lose uncommitted changes or
-    commits of its own `main`); `--keep-infx` instead verifies the existing checkout and
-    reports its commit without fetching or changing it
-11. run `oaka doctor` in the worker and show its report: GPU arch and ROCm version (what
-    plans are checked against) and every prerequisite; reported, never fatal
+Init performs these steps in order:
 
-Mounts: model dir → `/model`, docker socket → `/var/run/docker.sock`,
-`<host_home>/<year>` → `/<year>`, the container home → `/root`.  The artifact root
-(`/<year>/<week>/<name>`, or `--artifact-root <dir>` under `/<year>/`) is the working
-directory and `$AKAO_ARTIFACT_ROOT` in the container, so every `docker exec` and
-agent in it sees the same root, even after the week has changed.  A container created
-before this has no variable: its working directory is its root (to pin one, `docker
---context <nick> rm -f akao_<name>` and init again; `/root` and `/<year>` are bind mounts and
-survive, anything installed into the image's own filesystem does not).
+1. Resolve the host nickname through `ssh -G`, detect AMD (`/dev/kfd`) or NVIDIA
+   (`/dev/nvidiactl`) GPUs, and connect to the host's Docker daemon. A stopped
+   daemon is reported with its start command; init never starts it. An existing
+   container retains its image and artifact root and must mount `/<year>` and
+   `/root` from the locations in `hosts.tsv`. Conflicting requests fail before
+   host-side changes. NVIDIA workers use `--gpus all`; the remaining steps are shared.
+   On ARM64 GB300 trays, keep `utils/agent_greenhouse.sh tunnel <nick>` running so
+   worker agents can reach the AMD gateway through the console.
+2. Create the artifact root under `<host_home>` and the host's
+   `<host_home>/container_home` directory.
+3. Deploy `deploy_paths` (empty by default) from `deploy_src` to
+   `<host_home>/<year>` using tar. Files are owned `root:root`, symlinks are
+   followed, and copies merge without deleting. Exclude `.git`, `.claude`,
+   `__pycache__` and `*.pyc`.
+4. Copy the home template unless that container's home already exists.
+5. Create Docker context `<nick>` with `host=ssh://<nick>`, or update it if its
+   endpoint differs; then select it with `docker context use`.
+6. Create the container, start it if stopped, or reuse it if running.
+7. In the container, run `apt install vim less docker.io git` unless all are present.
+8. Deliver the worker's clone at `/root/akao-workflow` (`$AKAO_REPO_ROOT` in the
+   container). The console's committed branches travel as a git bundle, including
+   unpushed commits and requiring no network access. Clone on first delivery;
+   thereafter fetch into `console/*`, including `console/main`, and fast-forward
+   only when the worker is on `main`, clean and behind. Worker commits and edits
+   are never moved. Install the matching static `oaka` beside the clone's library.
+9. From that clone's `utils/`, run `install_gh.sh` and `agent.sh --yes`, then
+   `pip install sgl-eval` and rustup into `/root/.cargo` for `[stack.sglang]`.
+   Already-installed tools are skipped; pip or rustup failures only warn.
+   Link `oaka` into `/usr/local/bin`.
+10. Clone InferenceX into `/<year>/nocopy/InferenceX`, or update the host's shared
+    checkout to origin's latest `main`. Leave it unchanged with a warning if the
+    update would lose uncommitted changes or commits on its local `main`.
+    `--keep-infx` instead verifies the existing checkout and reports its commit
+    without fetching or changing it.
+11. Run `oaka doctor` in the worker and display GPU architecture, ROCm version
+    (used for plan validation) and prerequisites. Doctor findings do not make init fail.
 
-Every step reuses what exists, so re-running init resumes a half-done worker.
-Host-side writes run as root: `sudo -n` when the ssh login is not root and has passwordless
-sudo, else (a login in the box's docker group, the GB300 trays) in a throwaway `ubuntu:24.04`
-container with only `<host_home>` mounted, else as the login (fine where it owns the path).
+Mounts are model directory → `/model`, Docker socket → `/var/run/docker.sock`,
+`<host_home>/<year>` → `/<year>`, and container home → `/root`. The artifact root
+(`/<year>/<week>/<name>`, or `--artifact-root <dir>` under `/<year>/`) becomes both
+the container's working directory and `AKAO_ARTIFACT_ROOT`. It remains stable for
+`docker exec` and agents across week boundaries.
 
-Flags: `--dry-run` (probes run, changes are only printed), `--skip-setup` (skip steps 3, 7, 8 and 9),
-`--keep-infx` (preserve an existing InferenceX checkout), `--week wwNN` or `--artifact-root <dir>`.
-The InferenceX checkout is shared by a host's workers. Use `--keep-infx` when bringing up a
-worker while another is measuring; it fails if the checkout does not already exist.
+Legacy containers without `AKAO_ARTIFACT_ROOT` use their configured working
+directory as the root. To recreate one with a pinned variable, use
+`docker --context <nick> rm -f akao_<name>` and init again. The `/root` and
+`/<year>` bind mounts survive; changes inside the container's own filesystem do not.
 
-Init starts no agent in the container: the worker's `claude` runs in a window of the console's
-tmux, opened by `akao open <nick> <name>` (below), where the controller and you see it side by side.
-The controller keeps a record of what it ran: `$AKAO_REPO_ROOT/skills/controller/SKILL.md`.
+Each step checks and reuses existing state, so rerunning init resumes a partial
+setup. Host-side writes run as root when possible: directly for a root SSH login,
+through `sudo -n` for a passwordless-sudo login, or through a temporary
+`ubuntu:24.04` container when the login can use Docker (as on the GB300 trays).
+The helper mounts only `<host_home>`. Otherwise writes run as the SSH login and
+succeed only where it has access.
+
+Flags:
+- `--dry-run`: run probes but print mutating commands without executing them.
+- `--skip-setup`: skip steps 3, 7, 8 and 9; InferenceX synchronization still runs.
+- `--keep-infx`: preserve an existing InferenceX checkout; fail if it is missing.
+- `--week wwNN` or `--artifact-root <dir>`: select the worker's artifact root.
+
+InferenceX is shared by all workers on a remote host. Use `--keep-infx` when
+initializing another worker there during measurements.
+
+Init starts no agent. `akao open <nick> <name>` opens the worker's `claude` in a
+window of the controller console's tmux, visible beside the controller. The
+[controller record procedure](skills/controller/SKILL.md#your-record--your-artifact-root)
+defines how to record commands.
 
 ## `akao mirror [<nick> [<name>]] --conf <terms>`
 
-A worker for one InferenceX benchmark config: `akao init` with the entry's image, plus a
-brief that its agent turns into an oaka profile and plan.
+Prepare a worker for one InferenceX benchmark configuration: run init with the
+entry's image and deliver a brief for the worker agent to translate into an oaka
+profile and plan.
 
 ```bash
 akao mirror --conf gptoss,mi355 --rev 4699ab81a^           # list: the vllm and ATOM entries
@@ -155,29 +192,35 @@ akao mirror --conf gptoss,mi355,atom --rev 4699ab81a^      # preview its brief
 akao mirror m15-21 --conf gptoss,mi355,atom --rev 4699ab81a^ --week ww42   # bring it up
 ```
 
-- Entries come from every `*master.yaml` under a `configs/` dir of the clone `infx_local`,
-  read through git at `--rev` (default `HEAD`).  Retired entries live in history: gpt-oss
-  went on 2026-07-06, and when nothing matches, the error lists the commits that last touched
-  the first term.
-- `--conf` terms match parts of the entry's name, its runner, framework, model prefix,
-  precision or model (prefixes; case, `-`, `_`, `.` ignored); the entry's full name always
-  works.  Of several matches the one with the fewest name parts wins when unique (so
-  `gptoss,mi355,atom` picks `...-atom`, not `...-atom-mtp`); otherwise they are listed.
-- Refused before the box is touched: multinode/disaggregated entries, frameworks oaka cannot
-  serve (it serves `sglang`, `vllm`, `atom`), non-AMD runners or runners whose GPU arch akao
-  does not know, a box whose GPUs (read from its KFD topology) are missing or of another
-  arch, and an existing `akao_<name>` running another image.
-- The container is named after the entry unless `<name>` is given; the init flags apply.
-- The brief lands in the worker's artifact root as `mirror/<entry>@<sha12>/`: `MIRROR.md`
-  (the entry, its points, the revision, and what oaka cannot reproduce as it stands: chat
-  templates, client flags, data parallelism, per-point server overrides, setup scripts),
-  `entry.yaml` (the entry's text) and `recipes/` (its srt recipes and the setup scripts they
-  name, or the legacy bash script the runner's launcher picks, with `benchmark_lib.sh`).
-- Then brief the worker's agent as usual and point it at `MIRROR.md`; the worker skill's
-  "Mirror workers" section says what it does with it.
+- Read entries from every `*master.yaml` under a `configs/` directory in
+  `infx_local`, through git at `--rev` (default `HEAD`), not from its working tree.
+  Retired entries remain in history: gpt-oss entries were removed on 2026-07-06.
+  When no entry matches, the error lists commits that last touched the first term.
+- `--conf` terms prefix-match parts of the entry name, runner, framework, model
+  prefix, precision or model, ignoring case and `-`, `_`, `.`. A full entry name
+  always works. Among multiple matches, select the unique entry with the fewest
+  name parts: `gptoss,mi355,atom` selects `...-atom`, not `...-atom-mtp`.
+  Otherwise list the matches.
+- Refuse unsupported requests before host-side changes: multinode/disaggregated
+  entries; frameworks other than `sglang`, `vllm`, `atom`; non-AMD or unknown-GPU
+  runners; missing or mismatched host GPUs (from KFD topology); or an existing
+  `akao_<name>` with a different image.
+- Use the entry name as the container name unless `<name>` is supplied. Init flags apply.
+- Write the brief under the worker's artifact root at `mirror/<entry>@<sha12>/`:
+  `MIRROR.md` records the entry, points, revision and reproduction limits (chat
+  templates, client flags, data parallelism, per-point server overrides, setup
+  scripts); `entry.yaml` preserves the entry text; `recipes/` contains its srt
+  recipes and referenced setup scripts, or the launcher's selected legacy bash
+  script with `benchmark_lib.sh`.
+- Give the worker agent the `MIRROR.md` path. The
+  [mirror-worker procedure](skills/worker/mirror-workers.md)
+  covers translation and reporting.
 
-**From the dashboard** (`--dashboard`): mirror what [the InferenceX dashboard](https://inferencex.semianalysis.com)
-measured, with no clone and no revision to pick:
+### From the dashboard
+
+`--dashboard` reproduces a run from the
+[InferenceX dashboard](https://inferencex.semianalysis.com) without requiring a
+local clone or a manually selected revision:
 
 ```bash
 akao mirror --dashboard --conf mi355,vllm                                # its MI355X vllm curves
@@ -185,26 +228,27 @@ akao mirror --dashboard --conf gptoss,mi355,vllm                         # previ
 akao mirror n10-17 vllm_mirror --dashboard --conf gptoss,mi355,vllm      # bring it up
 ```
 
-- `--conf` terms match the dashboard's curves, named like entries from its model key,
-  precision, GPU, framework and variants (`gptoss120b-fp4-mi355x-vllm`, `...-mtp`,
-  `...-agentic`), or its display model (`gpt-oss-120b`).
-- The curve's latest run is mirrored (`--run <id>` for another one it lists: the dashboard
-  shows each sequence's latest run, so one curve may hold several runs and images;
-  `--date YYYY-MM-DD` for its data as of a day).  The container gets the image that run
-  ran, and the brief comes from the commit it ran at, fetched as a tarball from GitHub
-  (often a PR branch's commit that no clone of main has).
-- `MIRROR.md` adds the run, its PR, every measured point (output tok/s as oaka reports it,
-  per GPU, median TTFT/TPOT) and, per distinct server, the arguments it really ran with,
-  from its stored log; `dashboard/` holds the rows (`rows.json`) and those logs.
-- Reads the dashboard's public API with `curl` (`akao doctor` checks it); every URL is printed.
+- `--conf` matches curve names composed from model key, precision, GPU, framework
+  and variants (`gptoss120b-fp4-mi355x-vllm`, `...-mtp`, `...-agentic`), or display
+  model names such as `gpt-oss-120b`.
+- Mirror the curve's latest run by default; `--run <id>` selects another listed
+  run, and `--date YYYY-MM-DD` selects data as of that day. A curve can contain
+  multiple runs and images because the dashboard shows each sequence's latest
+  run. Use the selected run's image and commit, fetching the latter as a GitHub
+  tarball; the commit may belong to a PR branch absent from a clone of `main`.
+- Add the run, PR and measured points to `MIRROR.md`: output tok/s in oaka's
+  convention, per-GPU throughput, and median TTFT/TPOT. Include each distinct
+  server's actual arguments from its stored log. Preserve rows in
+  `dashboard/rows.json` and logs beside them.
+- Read the public API with `curl` (`akao doctor` checks availability) and print every URL.
 
 ## `akao cp <src> <dst>`
 
-Copies a path between boxes, or between a box and this machine, e.g. one worker's results
-for another to refer to.  Every box's `/<year>` tree is later rsync'd into one superset, so a
-copy must land at **the same path it has on its source box**: workers' artifact roots stay
-siblings, and the copy merges with its original instead of nesting inside another worker's
-dir.  A destination of `nick:` alone, with no path, does exactly that:
+Copy a path between remote hosts, or between a remote host and the controller
+console. Every host's `/<year>` tree is later merged by rsync into one superset.
+Keep a copied artifact at **the same year-relative path as its source** so worker
+roots remain siblings and copies merge with their originals. A destination of
+`nick:` with no path preserves that layout:
 
 ```bash
 akao cp h21-5:ww42/a0/0003_baseline f19-17:   # -> f19-17:ww42/a0/0003_baseline
@@ -214,37 +258,44 @@ akao cp h21-5:ww42/a0/0003_baseline :         # -> /2026/ww42/a0/0003_baseline o
 akao cp n10-17:ww42/hello/0001_probe /tmp/    # -> /tmp/0001_probe on this machine
 ```
 
-A worker `b0` on f19-17 then reads it at `../a0/...` from its root.  `nick:` refuses a local
-source outside `/<year>/` and the source's own box (it is already there).  `:` alone is this
-machine: a box's results come back to the same path in the console's `/<year>` superset (a
-remote source only).
+Worker `b0` on f19-17 can then read the copied root at `../a0/...` from its own
+artifact root. `nick:` rejects local sources outside `/<year>/` and destinations
+on the source host. A destination of `:` means the console's corresponding
+`/<year>` path and accepts remote sources only.
 
-- An address is `nick:rel-path`, relative to that box's `<host_home>/<year>`, or a bare path
-  (no colon) on this machine.  An explicit path is taken as given, `..` included; one that
-  names another worker's root (`f19-17:ww42/b0`) plants the copy inside it, where no rsync
-  puts it.
-- Like `cp -a`: the source's basename lands *inside* the destination directory, which is
-  created if missing.  Files are overwritten; nothing is deleted (merge, never mirror).
-- `tar | ssh tar`; on a box whose ssh login is not root, files are read and written through
-  `sudo -n` or, without passwordless sudo, init's docker helper (root-only worker artifacts
-  included), written ones owned root:root (with neither: as the login, owned by it).  `--dry-run` prints the commands only.
+- Addresses are `nick:rel-path` (relative to `<host_home>/<year>` on that host)
+  or bare local paths (no colon) on the console. Explicit destination paths,
+  including `..`, are used as supplied. Naming another worker's root, such as
+  `f19-17:ww42/b0`, nests the copy inside it instead of preserving the merged layout.
+- As with `cp -a`, the source basename is placed *inside* the destination
+  directory, which is created if missing. Files are overwritten; nothing is
+  deleted: merge, never mirror.
+- Transfer uses `tar | ssh tar`. Remote reads and writes, including root-only
+  worker artifacts, use `sudo -n` or init's Docker helper when available; writes
+  are owned `root:root`. Otherwise they run as, and are owned by, the SSH login.
+  `--dry-run` prints commands without copying.
 
-akao's ssh gives up on a box that does not answer: `-o ConnectTimeout=10 -o
-ServerAliveInterval=15 -o ServerAliveCountMax=4` (a connection in 10 s, keepalives answered
-within a minute; a command may still run as long as it needs). These command-line defaults
-override per-host SSH config. `$AKAO_SSH` overrides the
-ssh command akao uses, these options included (e.g. `ssh -F ~/.ssh/other_config`); docker's
-own ssh transport for the context still uses plain `ssh` through the wrapper, without them.
+### SSH behavior
 
-A host entry in akao's ssh config may be a login shell (`RemoteCommand`, `RequestTTY force`,
-e.g. one exporting another `HOME` on a shared account): `ssh <nick>` keeps it, but akao's
-calls and docker's transport (through the `utils/ssh` wrapper) turn it off, since ssh refuses
-a command alongside it.  They use `host_home` from hosts.tsv, never the login's `HOME`.
+akao's default SSH command includes `-o ConnectTimeout=10 -o
+ServerAliveInterval=15 -o ServerAliveCountMax=4`: connection establishment is
+bounded by 10 s, and unanswered keepalives detect a lost connection in about a
+minute. These settings do not limit a healthy command's runtime and override
+per-host SSH configuration. `AKAO_SSH` replaces the entire command, including
+these defaults (for example, `ssh -F ~/.ssh/other_config`). Docker's transport
+still invokes the PATH `ssh` wrapper and does not inherit akao's timeout options.
+
+A host entry may define a login shell with `RemoteCommand` and `RequestTTY force`,
+for example to export another `HOME` on a shared account. `ssh <nick>` retains that
+behavior; akao and Docker's transport disable it for command execution because SSH
+rejects a command alongside `RemoteCommand`. Remote host paths come from
+`hosts.tsv`'s `host_home`, never the login's `HOME`.
 
 ## Briefing and retiring workers: `akao task`, `akao open`, `akao rm`
 
-What a controller does around a worker, each one command (the practice around them:
-`skills/controller/SKILL.md`):
+These commands create a task directory, open its worker agent, and retire the
+worker. The [controller skill](skills/controller/SKILL.md#the-workers-agent)
+defines briefing and interactive-window ownership.
 
 ```bash
 akao task h13-16 base1021_pd two_tp2_bench --brief brief.md   # -> /2026/ww43/base1021_pd/0002_two_tp2_bench/BRIEF.md
@@ -252,81 +303,102 @@ akao open h13-16 base1021_pd --cwd /2026/ww43/base1021_pd/0002_two_tp2_bench
 akao rm h13-16 base1021_pd                                     # stop and remove akao_base1021_pd
 ```
 
-- **`akao task <nick> <name> <desc> [--brief <file>] [--number NNNN]`** makes the worker's next
-  task dir, `<root>/<NNNN>_<desc>`: `<root>` is the container's artifact root (its
-  `$AKAO_ARTIFACT_ROOT`, else its working directory if that lies under `/<year>/`), `NNNN` the
-  highest four-digit number there plus one (`0001` if none) or `--number` (0001-9999; a number
-  already used in the root is refused).  `--brief` puts a file of this machine into it as
-  `BRIEF.md`.  The last line printed is `task dir <path>`; `--dry-run` previews it.
-- **`akao open <nick> <name> [--cwd <dir>] [--continue | --resume <id>] [--session <s>]`** opens
-  the worker's `claude` in a new window `<name>` of this machine's tmux (the current session, or
-  `--session`): `docker -H ssh://<nick> exec -it [-w <dir>] akao_<name> bash -lc 'exec claude
-  --add-dir $AKAO_REPO_ROOT'`, with this config root as `AKAO_CONFIG_ROOT` in the window
-  (docker's `ssh` wrapper reads akao's ssh config through it).  Before `claude` starts, the
-  worker's clone is marked trusted in its `~/.claude.json` (`projects[<clone>]
-  .hasTrustDialogAccepted`, other keys kept; best effort): Claude Code 2.1.327 otherwise asks
-  "Adding a new directory" for the `--add-dir` again and again.  The worker must be running; a window of that
-  name refuses.  `--continue` resumes the directory's latest conversation, `--resume <id>` a
-  given one.  The agent's trust dialog (the task folder's) and the first message are the controller's.
-- **`akao rm <nick> <name>... [--home]`** stops and removes `akao_<name>` (by its id; `stop -t
-  30`, then `rm` unless `--rm` already removed it; a paused one `rm -f`), and waits until
-  docker no longer lists it.  An absent container is reported, not an error; one name failing
-  does not stop the others (the command fails at the end).  Artifact roots under `/<year>`
-  stay.  `--home` also removes `<host_home>/container_home/akao_<name>` — the worker's clone,
-  tools and agent history — unless some container on the box mounts it (or a dir above or
-  below it). The console's tmux windows are left alone; their `docker exec` ends with the
-  container, and tmux may retain a dead pane.
+### `akao task`
+
+`akao task <nick> <name> <desc> [--brief <file>] [--number NNNN]` creates
+`<root>/<NNNN>_<desc>`. The root is the container's `AKAO_ARTIFACT_ROOT`, or its
+working directory if that lies under `/<year>/`. The number is one greater than
+the highest four-digit number there (`0001` if none), unless `--number` selects
+0001–9999. A number already used in the root is rejected. `--brief` copies a
+console file into the directory as `BRIEF.md`. The final output line is
+`task dir <path>`; `--dry-run` previews the operation.
+
+### `akao open`
+
+`akao open <nick> <name> [--cwd <dir>] [--continue | --resume <id>] [--session <s>]`
+opens the worker's `claude` in a new tmux window named `<name>` on the console,
+using the current tmux session or `--session`. It runs
+`docker -H ssh://<nick> exec -it [-w <dir>] akao_<name> bash -lc 'exec claude --add-dir $AKAO_REPO_ROOT'`.
+The window receives the console's `AKAO_CONFIG_ROOT` so Docker's SSH wrapper uses
+the correct SSH configuration.
+
+Before launch, `akao open` makes a best-effort update to the worker's `~/.claude.json`,
+setting `projects[<clone>].hasTrustDialogAccepted` while preserving other keys.
+This handles the repeated "Adding a new directory" prompts observed with Claude
+Code 2.1.327 and `--add-dir`. The worker must be running; a duplicate window name
+is rejected. `--continue` resumes the directory's latest conversation;
+`--resume <id>` resumes the specified conversation. The controller handles the
+task folder's trust dialog and first message under the existing
+[interactive-window rules](skills/controller/SKILL.md#the-workers-agent).
+
+### `akao rm`
+
+`akao rm <nick> <name>... [--home]` stops and removes containers by ID:
+`stop -t 30`, then `rm` unless `--rm` already removed them; paused containers use
+`rm -f`. It waits until Docker no longer lists each container. An absent container
+is reported without error. Failure for one name does not skip the others, but
+makes the command fail at the end.
+
+Artifact roots under `/<year>` remain. `--home` also removes
+`<host_home>/container_home/akao_<name>` (the clone, tools and agent history),
+unless any host container mounts that directory, an ancestor or a descendant.
+Console tmux windows remain; their `docker exec` ends with the container, and
+tmux may retain a dead pane.
 
 ## Local Cursor and remote agents
 
-The personal Windows Cursor agent can initiate headless SSH/docker print-mode work
-and service reverse callbacks; it is a location/counterpart, not a new akao role.
-The shared authorization, exact-target/session, callback and credential contract is
-[CLAUDE.md, "Local and remote agents"](CLAUDE.md#local-and-remote-agents).
+The personal Windows Cursor counterpart can initiate headless SSH/Docker
+print-mode work and service reverse callbacks; it is not another akao role.
+Authorization, exact targets and sessions, callbacks and credential handling
+follow the [shared local/remote contract](CLAUDE.md#local-and-remote-agents).
 
-The sibling `nocopy/cursor_with_remote_agent/SKILL.md` is the canonical bridge manual.
-Its `scripts/cwra.py` exposes `ask`, `agents`, `mcp` and `serve <subcommand>` (start,
-inbox, claim, progress, finish, etc.). Its `scripts/local_agent.py` is distributed as
-`$AKAO_REPO_ROOT/utils/local_agent.py`: Python 3.10+, stdlib only, for remote callbacks.
-Deployment remains `akao init` shipping committed workflow files, not a copy of the
-sibling bridge. Interactive worker windows and their handoff rules are unchanged.
+The sibling checkout's `nocopy/cursor_with_remote_agent/SKILL.md` is the canonical
+bridge manual. Its `scripts/cwra.py` provides `ask`, `agents`, `mcp` and
+`serve <subcommand>` (including start, inbox, claim, progress and finish).
+Its `scripts/local_agent.py` is distributed here as `utils/local_agent.py`,
+a Python 3.10+, stdlib-only callback client. `akao init` delivers committed
+workflow files, not the sibling bridge installation. Interactive worker-window
+ownership and handoff rules remain unchanged.
 
 ## Deploying a controller
 
-A controller is an agent (claude) that drives workers through akao: it runs `akao`, opens
-worker agents in tmux windows and keeps a record of what it ran.  It needs a Linux machine
-or container that reaches every box by ssh — this console is itself a container.  Its manual
-is `skills/controller/SKILL.md` in this repo; this section sets up the machine it runs on.
+A controller is a Claude agent on a Linux console that reaches the remote hosts
+over SSH. It runs `akao`, opens worker agents in console tmux windows and records
+its commands. The console may itself be a container. This section covers machine
+setup; the [controller skill](skills/controller/SKILL.md) covers operating procedures.
 
-> Draft (2026-10-10).  Parts marked TODO(user) depend on the environment and are yours to
-> fill in.
+> Deployment draft dated 2026-10-10. Items marked TODO(user) remain
+> environment-specific questions, not completed setup instructions.
 
-**1. Tools.**  `docker` CLI (it talks to each box's daemon over ssh; no local daemon needed),
-openssh client, git, tmux, Rust (to build akao; `rustup target add
-x86_64-unknown-linux-musl aarch64-unknown-linux-musl` for the static oakas), and the claude CLI
-(`utils/agent.sh --yes` in this repo, which also adds an `AMD_LLM_API_KEY` placeholder to
-`~/.bash_profile` for you to fill in).  `utils/controller/Dockerfile` is an Ubuntu 24.04
-image with these tools except Rust and claude.  TODO(user): how the console container is
-started from it, and whether `gh` (for the worker skill's `safe_push.sh`, which runs on the
-controller) is needed.
+**1. Tools.** Install the Docker CLI (remote daemons only; no local daemon required),
+OpenSSH client, git, tmux, Rust to build akao, and the Claude CLI. Static oaka builds
+need `rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl`.
+`utils/agent.sh --yes` installs Claude and adds an `AMD_LLM_API_KEY` placeholder
+to `~/.bash_profile`; supply it under the [credential rules](CLAUDE.md#credentials).
+`utils/controller/Dockerfile` provides an Ubuntu 24.04 image with these tools
+except Rust and Claude. TODO(user): document how the console container is
+started and whether this deployment needs `gh` for `safe_push.sh` (which runs
+on the controller).
 
-**2. The control plane.**  From this repo: `CLAUDE.md`, the skills and `utils/`, read in
-place (`export AKAO_REPO_ROOT=<checkout>` unless it is `/root/akao-workflow`).
-Nothing under `/<year>` is needed: oaka's library is the repo's `oaka/`, and the
-post-commit hook builds `oaka/bin/oaka` there.  Boxes initialized before 2026-10-10 still
-hold old control-plane copies under `/<year>`, which agents there may still load; workers
-re-initialized since read their clone instead (oaka falls back to `/<year>/oaka` only
-without one), so remove them, after bringing back any profile saved there (`akao cp`).
+**2. Control plane.** Read `CLAUDE.md`, skills and `utils/` from this checkout.
+Set `export AKAO_REPO_ROOT=<checkout>` unless it is `/root/akao-workflow`.
+No control-plane copy under `/<year>` is needed: the library is `oaka/`, and
+the post-commit hook builds `oaka/bin/oaka` there. Hosts initialized before
+2026-10-10 may retain old copies under `/<year>` that their agents still load.
+Reinitialized workers use their own clones; only workers without a clone fall
+back to `/<year>/oaka`. Recover saved profiles with `akao cp` before removing
+legacy control-plane copies.
 
-**3. State.**  `.state/` in the checkout (or `export AKAO_CONFIG_ROOT=<dir>` in the shell
-profile to keep it elsewhere), then in it:
-`config.toml` (`akao config set ...`, all keys have defaults), `hosts.tsv` (`akao host add ...`), the
-home template `container_home/` (dotfiles every worker gets; it must hold the `ssh` wrapper
-`.local/bin/ssh`, a copy of this repo's `utils/ssh`), and `.ssh/` with `config` and the keys it
-names (`IdentityFile <config root>/.ssh/<key>`, an absolute path).  TODO(user): how keys reach a new console.
+**3. State.** Use the checkout's `.state/`, or set
+`export AKAO_CONFIG_ROOT=<dir>` in the shell profile. Populate it with
+`config.toml` (`akao config set ...`; all keys have defaults), `hosts.tsv`
+(`akao host add ...`), `container_home/` and `.ssh/`. The home template must
+include `.local/bin/ssh`, copied from `utils/ssh`. SSH configuration must name
+keys by absolute path, such as `IdentityFile <config root>/.ssh/<key>`.
+TODO(user): document how keys reach a new console.
 
-**4. akao on PATH**, with the `ssh` wrapper ahead of `/usr/bin` (docker's ssh transport finds
-ssh through PATH only):
+**4. PATH.** Link akao onto PATH and install the SSH wrapper before `/usr/bin`;
+Docker finds SSH through PATH, not shell aliases:
 
 ```bash
 git clone <this repo> && cd akao-workflow
@@ -335,18 +407,19 @@ cargo build --release -p akao && ln -sf "$PWD/target/release/akao" ~/.local/bin/
 cp utils/ssh ~/.local/bin/ssh && cp utils/ssh "${AKAO_CONFIG_ROOT:-.state}/container_home/.local/bin/ssh"
 ```
 
-**5. InferenceX** for `akao mirror`: a clone at `infx_local` (default
-`/<year>/nocopy/InferenceX`), with enough history for the revisions you mirror
-(`git clone https://github.com/SemiAnalysisAI/InferenceX.git`; `git -C ... fetch` now and
-then: mirror never fetches).
+**5. InferenceX.** Clone it at `infx_local` (default
+`/<year>/nocopy/InferenceX`) with enough history for revision-based mirrors:
+`git clone https://github.com/SemiAnalysisAI/InferenceX.git`. Refresh that history
+with `git -C ... fetch` as needed; revision-based mirror never fetches.
+Dashboard mirrors do not require this clone.
 
-**6. Its name and artifact root.**  Several controllers can share a console.  Name each one when
-you start it, `AKAO_CONTROLLER=<name>` (letters, digits, `.`, `_`, `-`): its record is then
-`/<year>/<week>/controller/<name>/`, its own, so two controllers never take the same record number.
-Unnamed, they share one record per week, `/<year>/<week>/controller/`.  `AKAO_ARTIFACT_ROOT=<dir>`
-still overrides both.
+**6. Controller name and artifact root.** Multiple controllers may share a console.
+Set `AKAO_CONTROLLER=<name>` at launch (letters, digits, `.`, `_`, `-`) so each
+has its own record at `/<year>/<week>/controller/<name>/` and independent record
+numbers. Unnamed controllers share `/<year>/<week>/controller/`.
+`AKAO_ARTIFACT_ROOT=<dir>` overrides either default.
 
-**7. Check, then start it.**
+**7. Check and start.**
 
 ```bash
 akao doctor                          # FAIL lines name their fix; tmux/claude/InferenceX are warnings
@@ -357,19 +430,20 @@ mkdir -p "$root" && cd "$root"
 claude                               # first message: "You are controller opus1. Load the controller skill."
 ```
 
-The first message decides the role (`$AKAO_REPO_ROOT/CLAUDE.md`, "Identify yourself").  Worker
-agents then open in windows of this tmux session (controller skill, "The worker's agent").
+The first message assigns the role under [role identification](CLAUDE.md#the-two-roles).
+Worker agents open in this console tmux session; see the
+[worker-agent procedure](skills/controller/SKILL.md#the-workers-agent).
 
 ## `oaka` (inside a worker)
 
-Write a plan, compile it to stand-alone scripts, run them:
+Draft and edit a plan, validate it, then compile and run its standalone scripts:
 
 ```bash
 oaka draft --profile gpt-oss-120b --gpus 7 --client gsm8k --client fixed-seq
 vim plan.toml && oaka check && oaka run
 ```
 
-Commands, plan and profile fields: [oaka/README.md](oaka/README.md); the profiles and
-`stacks.toml` sit beside it in `oaka/`, and every commit builds a static `oaka/bin/oaka`
-(`.githooks/post-commit`; `git config core.hooksPath .githooks` once per clone).
-Why it is built this way: [SPEC.md](SPEC.md).
+See the [oaka workflow](oaka/README.md#workflow) and
+[plan fields](oaka/README.md#plan-plantoml). Profiles, suites and `stacks.toml`
+are beside the reference in `oaka/`; static-binary delivery is described in
+[console setup](#dev-environment-the-console). [SPEC.md](SPEC.md) explains the design.

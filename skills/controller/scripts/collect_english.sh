@@ -1,26 +1,25 @@
 #!/bin/bash
-# Gather the english.md phrasing logs that worker agents leave in their task dirs, so
-# the controller can categorise them and teach the user this week's most rewarding lessons.
+# Collect workers' task-local english.md logs for the controller's English lessons.
 #
 #   bash collect_english.sh [week ...]     # e.g. ww40  ww41   (omit = every ww*/)
 #   (LOCAL_2026 overrides the root, default /<ISO year>)
 #
-# Per $AKAO_REPO_ROOT/skills/worker/SKILL.md each worker appends `Original / Better / Why` lines to an
-# english.md in its task dir whenever a prompt had an awkward phrasing. This script
-# finds those files (newest first), prints each with a header + mtime, and ends with a
-# count. The *judgment* -- grouping the slips and picking the few worth teaching -- is
-# the agent's, not the script's; see $AKAO_REPO_ROOT/skills/controller/SKILL.md ("Teach the user English").
+# Workers append `Original / Better / Why` entries for genuinely awkward prompts
+# ($AKAO_REPO_ROOT/skills/worker/SKILL.md). Print each file newest first, with its path
+# and modification date, then total files and approximate entries. The controller
+# groups recurring issues and selects lessons; this script only collects evidence.
+# See $AKAO_REPO_ROOT/skills/controller/SKILL.md, "Teach the user English".
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LOCAL_2026="${LOCAL_2026:-/$(date +%G)}"
 cd "$LOCAL_2026"
 
-# Which weeks to scan: the args, or the whole tree if none given.
+# Scan the supplied weeks, or the entire root when no arguments are given.
 if [ "$#" -gt 0 ]; then ROOTS=("$@"); else ROOTS=(.); fi
 
-# Newest-first: epoch for sorting, human date + path to keep. 'nocopy' scratch and the artifact
-# roots' repos/, bin/, misc/ (checkouts, binaries: CLAUDE.md, "Where you are") are not searched.
+# Sort by epoch; retain the readable date and path. Skip nocopy and artifact-root
+# repos/, bin/, misc/ directories (CLAUDE.md, "Where you are").
 mapfile -t ROWS < <(
   for r in "${ROOTS[@]}"; do
     find "$r" -type d \( -name nocopy -o -name repos -o -name bin -o -name misc \) -prune \

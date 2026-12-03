@@ -1,9 +1,9 @@
-//! End-to-end through the real `oaka` binary and the bash it compiles, with stand-ins for
-//! sglang, InferenceX and sgl-eval.  Needs bash and python3, nothing else: no GPU, model,
-//! network or installed sglang.  The real-hardware smoke run is in TEST.md.
+//! End-to-end tests of the real `oaka` binary and its generated bash, using stand-ins for
+//! sglang, InferenceX and sgl-eval.  Require bash and python3, but no GPU, model, network
+//! or installed sglang.  See TEST.md for the real-hardware smoke run.
 //!
-//! The stand-ins win over any installed package through PYTHONPATH (sglang), OAKA_INFX
-//! (InferenceX) and PATH (sgl-eval).  Each records what it saw under `state/`.
+//! Stand-ins override installed packages through PYTHONPATH (sglang), OAKA_INFX
+//! (InferenceX) and PATH (sgl-eval).  Each records its inputs under `state/`.
 
 use std::fs;
 use std::path::PathBuf;
@@ -11,9 +11,9 @@ use std::process::{Command, Output, Stdio};
 use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::{Duration, Instant};
 
-/// scripts/stack.sh refuses to swap the stack while any sglang server runs in the
-/// container, which includes the stand-in servers of tests running in parallel.  Tests
-/// that start servers share this lock; tests that install a stack hold it alone.
+/// scripts/stack.sh refuses stack changes while any sglang server runs in the container,
+/// including parallel tests' stand-ins.  Server tests share this lock; stack-install
+/// tests hold it exclusively.
 static SERVERS: RwLock<()> = RwLock::new(());
 
 fn servers_shared() -> RwLockReadGuard<'static, ()> {
@@ -760,8 +760,8 @@ fn full_plan_runs_and_cleans_up() {
     sb.assert_no_leftovers();
 }
 
-/// A lockstep's clients run at the same time, every run started together: the fast server's
-/// next run waits for the slow one's.  One failing stops the other before its next run.
+/// Lockstep clients start every run together; faster servers wait for slower ones.
+/// A client's failure stops its peers before they start another run.
 #[test]
 fn lockstep_clients_run_together() {
     let _servers = servers_shared();
@@ -799,8 +799,7 @@ fn lockstep_clients_run_together() {
         let summary = sb.read(&format!("results/{n}_fixed-seq_{s}/summary.csv"));
         assert_eq!(summary.lines().count(), 3, "{summary}");
     }
-    // The lockstep's summary: per point the slower server's first run (run 2 is faster, but
-    // is not the number).
+    // Score each point using the slower server's first run, not the faster second run.
     let both = sb.read("results/lockstep_ab/summary.csv");
     assert_eq!(both.lines().count(), 3, "{both}");
     assert!(
@@ -856,8 +855,8 @@ fn lockstep_clients_run_together() {
     sb.assert_no_leftovers();
 }
 
-/// Every server starts on empty compile caches of its own, in the step's logs/, gone after
-/// the step; a plan that points a cache elsewhere keeps it across runs.
+/// Each server starts with separate empty compile caches under the step's logs/.
+/// Remove them after the step; explicit cache paths in the plan persist across runs.
 #[test]
 fn servers_start_with_empty_compile_caches() {
     let _servers = servers_shared();
@@ -2087,10 +2086,10 @@ fn events(sb: &Sandbox, port: u16) -> Vec<(String, String, f64)> {
         .collect()
 }
 
-/// A trace client: oaka sets the profiler env, the probe passes, every point gets its warm
-/// run and then flushed profiled passes whose captures are armed only within 50-85% of the
-/// measured burst (never in the warm-ups), until a clean decode capture and 10 prefill steps
-/// are on disk; one trace file per TP rank.
+/// oaka sets the trace profiler env and the probe passes.  Each point gets a warm run,
+/// then cache-flushed profiled passes until a clean decode capture and 10 prefill steps
+/// are on disk, with one trace file per TP rank.  Arm captures only within 50-85% of the
+/// measured burst, never during warm-ups.
 #[test]
 fn trace_client_captures_the_steady_state() {
     let _servers = servers_shared();
@@ -2270,8 +2269,8 @@ fn trace_client_takes_decode_traces_only() {
     sb.assert_no_leftovers();
 }
 
-/// A point whose traces stay incomplete gets every pass, each flushed, and the client exits 3;
-/// a profiler that breaks the practice's rules stops the client at the probe, before any run.
+/// Incomplete traces exhaust all cache-flushed passes, then the client exits 3.
+/// A profiler violating the capture policy fails the probe before any run.
 #[test]
 fn trace_client_reports_incomplete_traces_and_a_failed_probe() {
     let _servers = servers_shared();
