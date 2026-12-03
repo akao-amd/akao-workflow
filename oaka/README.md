@@ -210,9 +210,9 @@ explains its rationale and verification.
   trace client's own warm run as its reported throughput.
 - Once per client, `scripts/trace_probe.py` checks live profiler behavior using
   throwaway requests: captures end at the next stage change, `num_steps = 9`
-  records 10 steps, and traces contain GPU kernels. The torch 2.12 / ROCm 10.1
-  issue recorded in 2026-ww43 produced CPU-only traces unless SGLang included
-  [change 44292](https://github.com/sgl-project/sglang/pull/44292). Probe failure
+  records 10 steps, and traces contain GPU kernels. On torch 2.12 / ROCm 10.1,
+  traces contain CPU events only unless SGLang includes
+  [change 44292](https://github.com/sgl-project/sglang/pull/44292) (seen 2026-ww43). Probe failure
   stops the client before any benchmark run (exit 1).
 - Each point gets a warm run of the compiled InferenceX fixed-seq point
   (10 prompts per concurrency), then up to three profiled passes driven by
@@ -293,15 +293,14 @@ An **A-B-A comparison**, `commits = [A, B, A]` with `clean = "never"`, tests
 whether B changes the measurement. The table adds B/A1 (the effect) and A2/A1
 (the return control). A2/A1 should return to about 1; otherwise investigate
 state retained across the swap, such as a JIT cache or installation.
-Trust B/A1 only when it exceeds measured noise; use more steps (A-B-A-B-A) to
-confirm a small effect, not extra within-server repeats that further warm caches.
+Trust B/A1 only when it exceeds run-to-run noise (about 1–2%; 2026-ww42:
+B/A1 = 1.014 between commits differing only in diffusion code). Use more steps
+(A-B-A-B-A) to confirm a small effect, not extra within-server repeats that
+further warm caches.
 
-Historical evidence from 2026-ww42: run-to-run spread was 1–2%, including
-B/A1 = 1.014 between commits differing only in diffusion code. Identical code
-also produced 666 versus 730 tok/s on cold versus warm servers. Servers can
-compile kernels during measurement; each step starts with empty compile caches
+Identical code also produced 666 versus 730 tok/s on cold versus warm servers.
+Servers can compile kernels during measurement; each step starts with empty compile caches
 and uses InferenceX's in-client warmup so this cost is treated consistently.
-These observations are not a universal noise threshold.
 
 ### Bisect
 
@@ -439,7 +438,7 @@ the remote host's network.
 
 The library is the single source of server recipes; the former sglang-dev
 profiles were migrated here. Edit profiles directly or use `oaka profile save`.
-They are git-tracked changes in the worker's own clone. Preserve and hand them
+They are git-tracked changes in the worker's own clone; commit them and hand them
 back under the [tool-fix rules](../CLAUDE.md#fixing-the-tools).
 
 Profile names are `<model>/<recipe>`, with `<model>` shorthand for
@@ -584,11 +583,11 @@ mem-fraction-static = 0.8
 policy = "round_robin"
 ```
 
-- Allocate plan `gpus` in order, `tp` per server: prefill first, then decode.
+- oaka allocates plan `gpus` in order, `tp` per server: prefill first, then decode.
   One prefill plus one decode at TP2 requires four GPUs. Without pinned `tp`,
-  divide GPUs equally.
+  oaka divides GPUs equally.
 - Clients use the plan server's port, which belongs to the router. `trace`
-  clients are unsupported because they profile one SGLang server. Give each
+  clients are unsupported because they profile one SGLang server. oaka gives each
   prefill/decode server its own port and each prefill server a bootstrap port;
   selected ports persist in `plan.lock.toml` as `<name>.prefill0`,
   `<name>.prefill0.bootstrap`, `<name>.decode0`, and so on.

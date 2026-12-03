@@ -222,7 +222,8 @@ const REPO_BUNDLE: &str = "/root/.cache/akao-workflow.bundle";
 
 /// Worker-side Bash: clone the bundle into `repo` initially; later fetch it into
 /// `refs/remotes/console/*`.  Fast-forward only a clean `main` that is behind console/main.
-/// Other worker checkout states are reported and preserved, not treated as fatal.
+/// Other branches, local edits and unique commits are reported and preserved.
+/// A non-git destination or a failed clone/fetch is still fatal.
 pub fn repo_sync_script(bundle: &str, repo: &str, origin: Option<&str>) -> String {
     let (b, r) = (q(bundle), q(repo));
     let set_origin = origin

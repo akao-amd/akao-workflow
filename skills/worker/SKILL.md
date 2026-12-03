@@ -4,7 +4,7 @@ description: Runs worker-container development and benchmarks with oaka, includi
 license: "Copyright © Advanced Micro Devices, Inc., or its affiliates. All rights reserved."
 metadata:
   author: akao
-  version: "2.11.0"
+  version: "2.11.1"
   category: development
   tags: ["worker", "sglang", "oaka", "bisect", "benchmark", "profiling", "git"]
 compatibility:

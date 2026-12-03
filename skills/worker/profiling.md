@@ -22,8 +22,9 @@ Use `[[client]] kind = "trace"` with `server`, `isl_osl`, `conc` and `range_rati
 request/arm completion counts in `record.json`, and `captures.csv` in the task dir.
 
 Run a separate trace plan **after** the throughput sweep. Oaka owns
-`SGLANG_PROFILE_V2=1` and the local `SGLANG_ADMIN_API_KEY` on the profiled server; do not
-override them. Newer SGLang requires the admin key for `/start_profile`. `oaka check`
+`SGLANG_PROFILE_V2=1` and the local `SGLANG_ADMIN_API_KEY` on the profiled server;
+both are oaka's settings, not profile overrides.
+Newer SGLang requires the admin key for `/start_profile`. `oaka check`
 flags fixed-seq numbers taken from a profiled server.
 
 Do not write a separate driver. If the task needs an unsupported window, step count
@@ -87,7 +88,7 @@ V2's checked rules:
   `<profile_prefix>-<profile_id>-TP-<rank>-<prefill|decode>.trace.json.gz`.
 
 Fields and rules vary by SGLang revision. If the probe fails, read the source and
-report the change; fix the driver in oaka.
+report the change; any driver fix belongs in oaka.
 
 ## Verify every trace
 

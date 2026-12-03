@@ -99,8 +99,8 @@ pub struct Layout {
     /// Legacy `variant` spelling: serve `<profile><suffix>`, e.g. "-pd1p1d".
     /// Resolves to a separate file or the variant after the dash in a profile file.
     pub profile_suffix: Option<String>,
-    /// Exact `[isl, osl, conc]` points for this layout, replacing the suite's points or matrix
-    /// when its concurrency exceeds the layout's capacity (e.g. a TP1 server's KV cache).
+    /// Exact `[isl, osl, conc]` points for this layout, replacing the suite's points or matrix.
+    /// Use when the layout cannot hold the suite's concurrency (e.g. a TP1 server's KV cache).
     pub points: Option<Vec<[u32; 3]>>,
 }
 

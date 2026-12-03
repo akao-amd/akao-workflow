@@ -307,9 +307,9 @@ pub fn entries(repo: &Repo) -> Result<(Vec<Entry>, Vec<String>)> {
     Ok((out, notes))
 }
 
-/// Resolve `--conf`: prefer an exact entry name; otherwise require every term to match
-/// the normalized full name or prefix-match a normalized token.  Sort by fewest name parts
-/// first, letting callers distinguish base matches from `-mtp` or `-agentic` variants.
+/// Resolve `--conf`: a single term that exactly names an entry selects only that entry.
+/// Otherwise require every term to match the normalized full name or prefix-match a normalized token.
+/// Sort by fewest name parts first, letting callers distinguish base matches from `-mtp` or `-agentic` variants.
 pub fn select<'a>(entries: &'a [Entry], conf: &str) -> Vec<&'a Entry> {
     let terms: Vec<String> = conf
         .split(',')

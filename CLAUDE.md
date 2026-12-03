@@ -118,9 +118,10 @@ explicitly requested branch/PR workflow instead when the user specifies one.
 ## Credentials
 
 Read credentials from the environment at use, for example `"$GH_TOKEN"`.
-Never put literal tokens, keys or passwords in files, scripts,
-tests, prompts, briefs, records, reports or saved commands; mask retained
-output. Claude Code saves approved commands verbatim in
+Never put literal tokens (including `GH_TOKEN` or `AMD_LLM_API_KEY` values),
+keys or passwords in files, scripts, commits (including messages), tests,
+prompts, briefs, records, reports or saved commands; mask retained output.
+Claude Code saves approved commands verbatim in
 `.claude/settings.local.json`, which once exposed a token. `.claude/` is ignored.
 
 Never commit or ship the console's private config root (`$AKAO_CONFIG_ROOT`,
@@ -139,8 +140,8 @@ the disk for them.
 
 This shared contract applies to both roles; role skills add their procedures.
 The canonical bridge manual is `nocopy/cursor_with_remote_agent/SKILL.md`.
-Its `scripts/cwra.py` provides outbound `ask`, target inspection, `mcp` and
-`serve <subcommand>`. Its standalone Python 3.10+ stdlib callback client is
+Its `scripts/cwra.py` provides outbound `ask`, `agents`/`discover` (target
+inspection), `mcp` and `serve <subcommand>`. Its standalone Python 3.10+ stdlib callback client is
 distributed here as `utils/local_agent.py`.
 
 ### Delegation and conversations
@@ -150,7 +151,8 @@ distributed here as `utils/local_agent.py`.
   the role, task, artifact root, expected report/result path and scoped grants.
 - User/controller-scoped authorization persists across locations. Transport
   neither expands permission nor adds an approval gate; do not re-ask merely
-  because work moved. Existing artifact and interactive-tmux handoffs still apply.
+  because work moved. Existing artifact, user-permission and interactive-tmux
+  handoff rules still apply.
 - Headless requests are separate from the user-owned interactive tmux agent.
   Never drive one conversation concurrently from both.
 - Save the returned session ID. Resume with **`--resume <exact-id>`**;
@@ -183,8 +185,9 @@ python3 "$AKAO_REPO_ROOT/utils/local_agent.py" job <saved-job-id>
 ```
 
 `--file` and `--pull /absolute/remote/path` are repeatable; `--pull` is a fetch
-hint, not an upload. The delivered client also works without a workflow
-checkout. MCP uses `python3 "$AKAO_REPO_ROOT/utils/local_agent.py" mcp` with
+hint, not an upload. The delivered `/private/path/provided/by/bridge/local_agent.py`
+also works without a workflow checkout.
+MCP uses `python3 "$AKAO_REPO_ROOT/utils/local_agent.py" mcp` with
 the same environment.
 
 **Prevent callback deadlock:** if this remote turn is awaited by the same

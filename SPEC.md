@@ -195,14 +195,15 @@ invariants in [DEVELOPMENT.md](DEVELOPMENT.md), and test procedures in [TEST.md]
   missed v3's FP8 switches. Legacy `<recipe>-<variant>` names still resolve for plans and
   briefs already on the boxes.
 - **Profile inheritance stays inside the library; provenance is prose, not a dependency.**
-  `extends` resolves another library profile; evidence and history belong in `#`
-  comments. Why: boxes receive the library without the console's `ww*` directories.
+  `extends` is the only reference a profile may make to another profile, and resolves
+  inside the library; evidence and history belong in `#` comments.
+  Why: boxes receive the library without the console's `ww*` directories.
   In ww41 an `origin = "/2026/ww41/..."` field pointed at nothing on h21-17; that field
   is now rejected.
 - **The oaka library is the single home of server recipes.**  The sglang-dev skill's
   `profiles/*.sh` were converted into it (ww41) and are retired from the skill; recipe
   changes go into the library only.  Why: two stores of the same recipes drift.
-- **Profiles declare GPU/ROCm targets; checking and standalone scripts enforce them.**
+- **Profiles declare GPU/ROCm targets; `oaka check` and standalone `server.sh` enforce them.**
   `arch` accepts (GPU arch, ROCm version) pairs and `*`; legacy arch strings still mean
   any ROCm version. Why: a ROCm 10.0 defect fixed in 10.1 can require different recipes
   for the same model, so a mismatched image must fail before serving. `.info/version`
@@ -244,7 +245,7 @@ invariants in [DEVELOPMENT.md](DEVELOPMENT.md), and test procedures in [TEST.md]
   in plan order, so a TP1x2 layout measured one idle-neighbour server at a time; two
   workers then built it two different ways around oaka (a patch, a hand-copied step).
 - **GPU traces are a client kind, `trace`, with fixed capture policy** (2026-10-19).
-  A live profiler-V2 probe checks assumptions; each point then gets a warm measurement
+  A live profiler-V2 probe checks assumptions; each point then gets a warm run
   and cache-flushed profiled passes, armed at 50%-85% completion. The original target
   was one clean decode capture and 10 prefill steps; plans can select step counts,
   including decode-only capture. oaka owns `SGLANG_PROFILE_V2=1`, as it owns visible
@@ -259,7 +260,8 @@ invariants in [DEVELOPMENT.md](DEVELOPMENT.md), and test procedures in [TEST.md]
 - **Suites name a benchmark matrix; drafts expand it into ordinary plans** (ww44,
   10-26). The user's "MI45x DPX standard full sweep" (TP1, TP1x2, TP2 on one physical GPU
   x 1k/1k, 8k/1k, 70k/300 x conc 4-64) had drifted as agents retyped it for each recipe
-  and box. A suite fixes that matrix once. The name distinguishes it from an ad-hoc
+  and box. A suite fixes that matrix once in `suites/<name>.toml`;
+  `oaka draft --suite <name>` expands it. The name distinguishes it from an ad-hoc
   sweep, a generic matrix, or a "hyper-profile": profiles define what is served; suites
   define what is measured. Each layout becomes a plan because layouts use GPUs differently
   and plans are already the checked, compiled, standalone rerun unit. Recipe differences
@@ -424,6 +426,7 @@ invariants in [DEVELOPMENT.md](DEVELOPMENT.md), and test procedures in [TEST.md]
 
 - **Recover profiles saved before the library moved into the repo.** Old
   `/<year>/oaka/profiles` directories are not shipped back automatically. Recovery must
-  retain those recipes in the repo before removing old copies. A proposed
+  retain those recipes in the repo before removing old copies: use `akao cp` to bring
+  them back, then commit them. A proposed
   `akao lib pull <nick>` would identify missing profiles and their `extends` closure;
   it is worth implementing only if manual recovery proves substantial.

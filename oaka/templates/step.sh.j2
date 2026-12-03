@@ -84,7 +84,7 @@ stop_servers() {
     say "compile caches kept (keep_caches): $CACHES/cache_*"
     rm -rf "$SERVER_STATE_DIR"
 {% else %}
-    # Disposable compile caches can be removed once server cleanup is verified.
+    # Disposable compile caches (up to a GB each) can be removed once server cleanup is verified.
     rm -rf "$CACHES"/cache_* "$SERVER_STATE_DIR"
 {% endif %}
 }

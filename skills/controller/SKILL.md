@@ -4,7 +4,7 @@ description: Manages remote worker containers from the akao console, briefs thei
 license: "Copyright © Advanced Micro Devices, Inc., or its affiliates. All rights reserved."
 metadata:
   author: akao
-  version: "2.9.0"
+  version: "2.9.1"
   category: development
   tags: ["controller", "akao", "worker", "tmux"]
 compatibility:
@@ -209,7 +209,7 @@ cannot detect that the user is about to type. Declare each writing interval:
 | | |
 |---|---|
 | Reading | always allowed (`capture-pane` changes nothing) |
-| Writing | only for a user request (a task for the worker, "tell the worker X") or a scoped standing grant |
+| Writing | only for a user request (a task for the worker, "tell the worker X") or a standing grant that covers that write |
 | Before writing | say **"driving `<name>`"** |
 | After writing | say **"done — yours"**; keep the interval to a few sends |
 
@@ -223,8 +223,8 @@ window with the same "driving" / "done — yours" announcements:
 | "Allow this read outside the working directories?" | "1. Yes, and keep allowing any reads outside the working directories": `C-m` when `❯` is on it |
 
 First verify the exact prompt and that nothing has been typed into it. For any other
-or uncertain prompt, send no keys and tell the user. A scoped standing grant also
-authorizes writes within its recorded scope; it is not blanket window ownership.
+or uncertain prompt, send no keys and tell the user. A standing grant applies only
+to the writes it covers; it is not blanket window ownership.
 
 ## Briefs
 
@@ -248,7 +248,7 @@ Include:
   under the current norm.
 - **Held resources and exclusions**: servers, ports, background shells, other workers'
   GPUs, vendor suites on shared GPUs (one wedged h21-5, ww43), core dumps
-  (`ulimit -c 0`; one filled 107 GB), full environment dumps (use the worker's
+  (`ulimit -c 0`; one 107 GB dump filled the disk), full environment dumps (use the worker's
   allowlist rule), and pushes unless requested by the user.
 - **Runtime identity**: imported source paths/hashes and relevant server-process env
   values, recorded by allowlist. A profile's `NAME = false` omits its export; it does not
@@ -256,8 +256,8 @@ Include:
   diagnostics from unprofiled performance evidence.
 - **Reference numbers** and their sources for sanity checks.
 - **Blocked-work policy**: when the user is away, decide within task scope and report
-  assumptions. Do not invent a new box, GPU allocation, stack recipe, model download
-  or permission.
+  assumptions. Never choose a different box, GPU allocation or stack recipe, download
+  a model, or assume a permission unless the user has authorized it.
 - **Report requirements**: numbers with artifact paths, negative results, failed
   attempts, patches, and confirmation that servers were stopped.
 - **Local Cursor delegation identity**: assigned controller/worker role, exact

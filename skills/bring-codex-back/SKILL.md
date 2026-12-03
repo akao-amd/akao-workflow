@@ -165,15 +165,11 @@ and execs `/root/node_modules/.bin/codex`.
 
 ## 3. Verify in the TUI over tmux
 
-Read panes freely. Write only for the user's requested task or a scoped standing
-grant. Announce **"driving `<name>`"** before writes and **"done — yours"** afterward;
-keep the interval short. Follow the controller skill's
-[window-ownership rules](../controller/SKILL.md#the-workers-agent).
-In **worker windows**, standing permission covers only folder trust ("Yes, I trust
-this folder": `Down`, then `C-m`) and outside-directory reads ("1. Yes, and keep
-allowing any reads outside the working directories": `C-m` when `❯` selects it).
-Verify the exact prompt with nothing typed into it; use the same announcements.
-Do not treat other or uncertain permission dialogs as yours.
+For a **worker window**, follow the controller skill's
+[window-ownership rules](../controller/SKILL.md#the-workers-agent), including its
+writing announcements and two standing prompt exceptions. For the **user's own
+Codex pane**, act within their requested recovery scope; the worker prompt
+exceptions do not transfer to it.
 The pane below is an example; use the intended session's pane.
 
 ```bash

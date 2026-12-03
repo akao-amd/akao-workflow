@@ -19,6 +19,7 @@ INSTALL_DIR="${AGENT_INSTALL_DIR:-$HOME}"
 NVM_VERSION="${NVM_VERSION:-v0.40.3}"
 NODE_VERSION="${NODE_VERSION:-22}"
 # @anthropic-ai/claude-code requires Node 22+; NODE_VERSION defaults to 22.
+# ensure_node's legacy checks still accept Node 18+; NODE_MIN_MAJOR is not yet used.
 NODE_MIN_MAJOR=22
 
 RED='\033[0;31m'
