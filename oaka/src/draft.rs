@@ -1,8 +1,8 @@
-//! `oaka draft`: write a plan.toml to start from.
+//! `oaka draft`: write an initial plan.toml.
 //!
-//! The draft is a guess: whatever the caller (often an agent with more context) passed as
-//! hints, plus what oaka sees on the machine.  Everything left open is a comment listing
-//! the choices, and `oaka check` names each field that still needs a value.
+//! Combine caller hints (often from an agent with more context) with machine probes.
+//! The result is a starting point, not a validated plan: comments list unresolved choices,
+//! and `oaka check` names fields that still need values.
 
 use crate::plan::{valid_server_name, PLAN};
 use crate::profile::{Engine, Library};
@@ -18,7 +18,7 @@ pub struct Options {
     pub profiles: Vec<String>,
     pub gpus: Vec<u32>,
     pub clients: Vec<String>,
-    /// Packages of stacks.toml to add [stack.<name>] blocks for.
+    /// Packages from stacks.toml for which to add [stack.<name>] blocks.
     pub stacks: Vec<String>,
     /// gsm8k clients with thinking on (reasoning models, e.g. gpt-oss).
     pub thinking: bool,
@@ -81,12 +81,12 @@ pub fn stack_arg(s: &str) -> (&str, Option<&str>) {
     }
 }
 
-/// The tree a drafted `[stack.<name>]` installs from: `<artifact root>/repos/<name>/<purpose>`, where every
-/// checkout of a worker lives (CLAUDE.md, "Where you are"): `<name>` the package's repository, `<purpose>` the
-/// task the plan is drafted in (its dir name without the number), so every plan of a task shares one tree and
-/// another task gets its own.  The root is the worker's own, so a worktree of its container's checkout
-/// collides with no other worker's.  Without $AKAO_ARTIFACT_ROOT (a container from before it) the root is the
-/// work dir's parent.
+/// Drafted `[stack.<name>]` source: `<artifact root>/repos/<name>/<purpose>`.
+/// As in CLAUDE.md's "Where you are", `<name>` identifies the package repository and
+/// `<purpose>` is the task dir name without its number.  Plans in one task share a tree;
+/// other tasks get separate trees.  The worker-specific root prevents collisions between
+/// workers' worktrees of the container's checkout.  Without $AKAO_ARTIFACT_ROOT (older
+/// containers), use the work dir's parent as the root.
 pub fn tree_path(name: &str, dir: &Path) -> String {
     let root = sys::artifact_root().or_else(|| dir.parent().map(Path::to_path_buf));
     format!(
@@ -96,8 +96,8 @@ pub fn tree_path(name: &str, dir: &Path) -> String {
     )
 }
 
-/// The task a work dir belongs to, as a checkout's purpose: `0007_kv_sweep/tp2` under the root -> `kv_sweep`.
-/// "stack" when the dir names none.
+/// Checkout purpose from the work dir's task: `0007_kv_sweep/tp2` under the root -> `kv_sweep`.
+/// Fall back to "stack" if the directory provides no usable task description.
 pub fn checkout_purpose(dir: &Path, root: Option<&Path>) -> String {
     let task = root
         .and_then(|r| dir.strip_prefix(r).ok())
@@ -221,8 +221,8 @@ pub fn render(lib: &Library, opts: &Options) -> Result<String> {
         } else {
             server_name(profile, &names)
         };
-        // GPUs: one server takes all it was given; several take tp (pinned) or 1 each, in order
-        // (times its servers, for a PD profile).
+        // One server takes all supplied GPUs.  Multiple servers take pinned tp or 1 each,
+        // in order, multiplied by the number of instances for a PD profile.
         let want = if profiles.len() == 1 {
             free.len()
         } else if profile.is_empty() {
@@ -358,7 +358,7 @@ mod tests {
         let checked = plan::check_plan(&root, toml::from_str(&text).unwrap(), &lib, &plan::Machine::default()).unwrap();
         assert!(checked.plan.traced("triton") && checked.plan.traced("tp2"));
 
-        // --stack: the tree is the worker's one checkout of the package, in its root's repos/
+        // --stack: use this task's package checkout under the worker's repos/.
         fs::write(
             lib.root.join("stacks.toml"),
             "[sglang]\nrepo = '/sgl-workspace/sglang'\nmodule = 'sglang'\ninstall = 'true'\n",

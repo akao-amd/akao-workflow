@@ -1,8 +1,8 @@
 #!/bin/bash
-# Which Responses-API deployments does the AMD LLM Gateway serve to this key?
+# Probe Responses API deployments available to this AMD LLM Gateway key.
 # Usage: probe_gateway.sh [deployment ...]   (default: a list of likely names)
-# Sends a 16-token "Say OK" to each; prints HTTP status and the served deployment id or error.
-# Never prints the key.
+# Send a 16-token "Say OK" request to each; print HTTP status and served model or error.
+# The key is read from the environment, never printed.
 set -u
 : "${AMD_LLM_API_KEY:?AMD_LLM_API_KEY is not set}"
 BASE=${GATEWAY_BASE:-https://llm-api.amd.com/openai}
@@ -21,4 +21,4 @@ except Exception:
     print(open(sys.argv[1]).read()[:160].replace("\n", " "))' "$out")
   printf '%-16s %s  %s\n' "$d" "$code" "$info"
 done
-# 200 = usable; 400 "not found" = no such deployment; 426 = being retired (date in the message).
+# 200: usable. 400 "not found": absent. 426: retiring; the message gives the date.

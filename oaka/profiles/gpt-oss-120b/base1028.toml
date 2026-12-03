@@ -186,9 +186,9 @@ arch = []
 enable-mixed-chunk = false
 
 # gpt-oss-120b/base1028 at TP2: both partitions of one physical MI45x GPU in DPX mode (the tp2 layout of the
-# mi45x-dpx-standard suite).  Written out whole, as base1028 is (no extends): the same trees, env and args, with
-# tp 2 and --disable-custom-all-reduce.  Read base1028.toml for the trees (base1028-20261030 branches on image
-# -20261030), how to carry them to another image, and why each line is here; only the TP2 differences are noted below.
+# mi45x-dpx-standard suite). Inherits the top-level trees, env and args; changes tp to 2 and
+# adds --disable-custom-all-reduce. The notes above cover base1028-20261030 on image -20261030,
+# rebasing onto other images, and each setting's rationale. Only TP2 differences follow.
 # Qualified on h13-14 (10-29) with base1028's trees incl. the race fixes (484470dfa, a302ebe52): after-load GSM8K
 # 10 of 10 with the MoE fix (6 with in-graph pair counters at 0, 4 without debug hooks), 1 more with both fixes
 # (0.9583, attention pair counters 0 in decode).  Before the fixes it failed 9 of 14 (the gfx1250 TDM-store race;

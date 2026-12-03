@@ -8,8 +8,8 @@
 #   per point: {% if skip_warm %}NO warm run (OFF-SPEC: off_spec.skip_warm; hang hunt, no number to quote), straight
 #         to{% else %}a warm run, as fixed-seq runs it (its tok/s is the point's number), then{% endif %} up to
 #         $MAX_PASSES profiled passes, each after POST /flush_cache, armed from 50% to 85% of the
-#         measured requests done, until one clean 10-step decode capture at bs = conc and 10
-#         prefill steps are on disk.
+#         measured requests done, until one clean decode capture at bs = conc and the
+#         requested prefill steps are on disk (none for decode-only plans).
 # The profiled passes are not measurements: each capture stalls the scheduler mid-burst.
 # Points: ISL/OSL and concurrency below, range ratio {{ range_ratio }}, {{ prompts_per_conc }} prompts per unit of concurrency.
 # Results: <results>/{{ out }}/<point>{{ suffix }}/ ({% if not skip_warm %}warm.json, {% endif %}traces/, pass<N>/, state.json, record.json),

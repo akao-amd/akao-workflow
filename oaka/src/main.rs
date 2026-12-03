@@ -17,10 +17,10 @@ use toml::Value;
 
 /// Worker-side plan generator and script compiler.
 ///
-/// A plan (plan.toml in the Work Directory) names servers by profile plus overrides, and
-/// the clients to run against them.  `oaka compile` turns it into stand-alone scripts in
-/// scripts/; `oaka run` compiles and runs them.  Profiles live in the library,
-/// $OAKA_LIB, else the oaka/ dir of the akao-workflow checkout ($AKAO_REPO_ROOT).
+/// A plan (plan.toml in the Work Directory) defines servers by profile plus overrides
+/// and the clients to run against them.  `oaka compile` generates standalone scripts in
+/// scripts/; `oaka run` compiles and runs them.  The profile library is $OAKA_LIB or,
+/// if unset, the oaka/ dir of the akao-workflow checkout ($AKAO_REPO_ROOT).
 #[derive(Parser)]
 #[command(version = sys::VERSION)]
 struct Cli {
@@ -33,7 +33,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// Write a plan.toml to start from, pre-filled from the hints and the machine
+    /// Draft plan.toml from the supplied hints and this machine
     Draft {
         /// Server profile (<model>/<recipe>); repeat for several servers
         #[arg(long = "profile", value_name = "NAME")]
@@ -41,20 +41,20 @@ enum Cmd {
         /// GPUs the servers may use, e.g. 6,7
         #[arg(long, value_delimiter = ',')]
         gpus: Vec<u32>,
-        /// Client to add for every server: gsm8k or fixed-seq; repeatable
+        /// Client to add for every server: gsm8k, fixed-seq or trace; repeatable
         #[arg(long = "client", value_name = "KIND")]
         clients: Vec<String>,
-        /// Package of the library's stacks.toml to install from a tree, as <package>[@<commit>]; repeatable
+        /// Package from the library's stacks.toml to install from a tree: <package>[@<commit>]; repeatable
         #[arg(long = "stack", value_name = "PACKAGE")]
         stacks: Vec<String>,
-        /// gsm8k clients with thinking on (reasoning models such as gpt-oss)
+        /// Enable thinking for gsm8k clients (reasoning models such as gpt-oss)
         #[arg(long)]
         thinking: bool,
-        /// A suite of the library: one plan per layout, in <dir>/<layout>/plan.toml, measuring
+        /// Library suite: one plan per layout in <dir>/<layout>/plan.toml, measuring
         /// --profile on --gpus (see `oaka suite ls`)
         #[arg(long, value_name = "NAME")]
         suite: Option<String>,
-        /// With --suite: pin the servers' ports, from this one up (each layout reuses them)
+        /// With --suite: pin server ports starting here (each layout reuses them)
         #[arg(long, requires = "suite")]
         port: Option<u16>,
         /// Overwrite an existing plan.toml
@@ -71,7 +71,7 @@ enum Cmd {
     Compile,
     /// Compile, then run scripts/run_all.sh
     Run,
-    /// This worker: GPU arch, ROCm version and what compiled scripts need (read-only)
+    /// Check this worker's GPU arch, ROCm version and script prerequisites (read-only)
     Doctor {
         /// Print JSON instead, for agents: {"ok": ..., "checks": [{"status", "check", "detail"}]}
         #[arg(long)]
@@ -106,11 +106,11 @@ enum ProfileCmd {
         /// New profile name, <model>/<recipe>
         #[arg(long = "as", value_name = "NAME")]
         name: String,
-        /// What it is for: an arch, or arch:ROCm version (gfx950:10.1, *:10.1); repeatable
+        /// Target arch or arch:ROCm version (gfx950:10.1, *:10.1); repeatable
         /// [default: those of the profile it extends]
         #[arg(long)]
         arch: Vec<String>,
-        /// One line on what this recipe is
+        /// One-line recipe description
         #[arg(long)]
         description: Option<String>,
         /// Replace an existing profile
@@ -182,7 +182,7 @@ fn run(cli: Cli) -> Result<()> {
             Ok(())
         }
         Cmd::Check { json: true } => {
-            // The verdict is in the JSON, errors included; the exit code still says it.
+            // JSON includes the verdict and any error; the exit code also reports failure.
             let (out, ok) = match plan::check(&dir, &lib) {
                 Ok(c) => (checked_json(&c), true),
                 Err(e) => (serde_json::json!({ "ok": false, "error": format!("{e:#}") }), false),
@@ -201,7 +201,7 @@ fn run(cli: Cli) -> Result<()> {
             compile_and_report(&dir, &lib)?;
             let script = dir.join(compile::SCRIPTS).join("run_all.sh");
             println!("+ bash {}", script.display());
-            // Become run_all.sh, so Ctrl-C and exit codes behave as if it was run by hand.
+            // Replace this process with run_all.sh to preserve Ctrl-C and exit-code behavior.
             use std::os::unix::process::CommandExt;
             let err = std::process::Command::new("bash").arg(&script).current_dir(&dir).exec();
             Err(err).context("cannot exec bash")
@@ -451,8 +451,8 @@ fn profile_cmd(dir: &Path, lib: &Library, cmd: ProfileCmd) -> Result<()> {
             file.description =
                 Some(description.unwrap_or_else(|| format!("{} with the overrides of server {server}", s.base.name)));
             file.extends = Some(s.base.name.clone());
-            // History as prose, not a path field: the file must stand on its own on boxes
-            // where the task directory does not exist.
+            // Keep history as prose, not a path field: the profile must be self-contained
+            // on boxes where the task directory does not exist.
             let host = std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default();
             let header = format!(
                 "# {}\n#\n# History: saved {} by `oaka profile save` from server '{server}' of the task\n\
@@ -614,7 +614,7 @@ fn delta(base: &Profile, eff: &Profile) -> ProfileFile {
             f.args.insert(k.clone(), Value::Boolean(false));
         }
     }
-    // What changed only a PD role's value: saved as the overlay that did it.
+    // Preserve overrides that changed only a PD role's value.
     let (env, args) = profile::role_only_changes(base, eff);
     for k in env {
         let v = eff

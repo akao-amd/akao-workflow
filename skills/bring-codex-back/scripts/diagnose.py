@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Read-only health check for a Codex CLI that cannot use its shell.
+"""Diagnose Codex shell failures without changing its configuration.
 
 Usage: python3 -I diagnose.py [--codex-home ~/.codex]
-Lines starting with '!!' are problems; the hint names the SKILL.md step that fixes them.
+Lines marked '!!' identify problems; their hints point to SKILL.md fixes.
 """
 import argparse
 import datetime
@@ -18,7 +18,7 @@ def say(ok, msg, hint=""):
 
 
 def daemon_start():
-    """Start time (epoch) of the running app-server daemon, or None."""
+    """Return the app-server daemon's (PID, start epoch), or (None, None)."""
     out = subprocess.run(["ps", "-eo", "pid=,etimes=,args="], capture_output=True, text=True).stdout
     now = datetime.datetime.now().timestamp()
     for line in out.splitlines():
@@ -96,12 +96,12 @@ def main():
         if e is None:
             say(False, f"'{model}' not in {cat_path}", "add an entry or pick a listed slug")
         else:
-            # Code mode is fine when the deployment really is that model; it breaks only
-            # when the URL routes to an older model that does not speak it.
+            # Code mode works for a matching deployment; an older served model
+            # may not understand the newer model name's tool interface.
             mismatch = on_gateway and served != model
             say(not (mismatch and e.get("tool_mode") == "code_mode_only"),
                 f"tool_mode={e.get('tool_mode')}", "code-mode tools sent to another model: step 2a")
-            # gpt-5-codex-2025-09-15 rejects tool_search; the gpt-6.x deployments accept it.
+            # gpt-5-codex-2025-09-15 rejects tool_search; gpt-6.x accepts it.
             say(not (served == "gpt-5-codex" and e.get("supports_search_tool")),
                 f"supports_search_tool={e.get('supports_search_tool')}",
                 "step 2b (the gpt-5-codex deployment rejects tool_search)")
@@ -113,7 +113,8 @@ def main():
             fmt = lambda t: datetime.datetime.fromtimestamp(t).strftime("%m-%d %H:%M:%S")
             say(started > cat_mtime, f"daemon pid {pid} started {fmt(started)}, catalog changed {fmt(cat_mtime)}",
                 "daemon holds an older catalog: step 2d, then 2e")
-            # codex itself rewrites config.toml (/model, nux counters), so this is a hint, not a fault.
+            # Codex also rewrites config for /model and nux counters.
+            # A newer config timestamp is therefore a hint, not a failure.
             cfg_mtime = os.path.getmtime(os.path.join(home, "config.toml"))
             if cfg_mtime > started:
                 print(f"    note: config.toml changed {fmt(cfg_mtime)}, after the daemon started; if you hand-edited "

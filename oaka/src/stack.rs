@@ -1,11 +1,11 @@
 //! Swappable packages: `<lib>/stacks.toml`.
 //!
-//! Each top-level table names a package that a plan may install from another tree or
-//! commit (sglang, later aiter, triton): the repo its trees are worktrees of, the install
-//! recipe (bash, inlined into the compiled scripts/stack.sh), how to verify it, and what
-//! to clean.  Packages install in file order.  Like profiles, the file is self-contained:
-//! provenance is `#` comments, and nothing points outside the library except the repo and
-//! cache paths of the machine it describes.
+//! Each top-level table defines a package installable from another tree or commit
+//! (sglang, aiter, triton): its source repo, install recipe (bash inlined into
+//! scripts/stack.sh), verification and cache cleanup.  Trees are worktrees of that repo;
+//! packages install in file order.  Like profiles, this file is self-contained:
+//! provenance belongs in `#` comments.  Only machine-local repo and cache paths may
+//! reference locations outside the library.
 
 use crate::profile::Library;
 use anyhow::{bail, Context, Result};
@@ -21,7 +21,7 @@ pub const STACKS: &str = "stacks.toml";
 #[serde(deny_unknown_fields)]
 pub struct Package {
     pub description: Option<String>,
-    /// The git repo whose worktrees the plan's trees are, e.g. the image's checkout.
+    /// Source git repo for the plan's worktrees, e.g. the image's checkout.
     pub repo: String,
     /// Python module that must import from inside the tree after an install.
     pub module: String,
@@ -29,9 +29,9 @@ pub struct Package {
     /// other modified tracked file blocks a checkout.
     #[serde(default)]
     pub restore: Vec<String>,
-    /// A directory of the tree (`.` = its root) that servers get first on PYTHONPATH, for
-    /// packages the image also puts on PYTHONPATH (aiter, via /etc/bash.bashrc): such an
-    /// entry beats any install, so the tree must come before it.
+    /// Tree directory (`.` = its root) prepended to server PYTHONPATH.
+    /// Image PYTHONPATH entries (e.g. aiter via /etc/bash.bashrc) override any install,
+    /// so the selected tree must precede them.
     pub pythonpath: Option<String>,
     /// bash, run with `set -euo pipefail` in the tree: one recipe, or one per GPU arch.
     pub install: Install,
@@ -162,8 +162,8 @@ pub fn valid_package_name(s: &str) -> bool {
         && c.all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
 }
 
-/// Characters a clean or restore path may use: they are spliced into bash unquoted (so
-/// globs expand), so nothing that could quote, expand or separate words.
+/// Allowed clean/restore path characters.  Paths are spliced into bash unquoted for glob
+/// expansion; reject characters that could quote, expand or separate shell words.
 fn plain_path(s: &str) -> bool {
     !s.is_empty()
         && s.chars()

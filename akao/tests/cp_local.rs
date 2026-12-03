@@ -1,4 +1,4 @@
-//! Local ':' copies exercise real tar, with '/'year destinations remapped by stand-ins.
+//! Local ':' copies use real tar, with /<year> destinations remapped by stand-ins.
 //! The mkdir/tar stand-ins prevent any read/write to the real /<year> tree.
 mod common;
 use chrono::Datelike;

@@ -9,7 +9,7 @@
 //!   container_home/   template copied to <host_home>/container_home/akao_<name>
 //! ```
 //!
-//! The work year and week are not stored: they are the ISO year/week of today.
+//! The work year and week are derived from today's ISO year/week, not stored.
 
 use anyhow::{bail, Context, Result};
 use chrono::Datelike;
@@ -35,7 +35,8 @@ pub const KEYS: &[(&str, Option<&str>, &str)] = &[
     (
         "infx_repo",
         Some("https://github.com/SemiAnalysisAI/InferenceX.git"),
-        "InferenceX repository init clones into /<year>/nocopy/InferenceX and keeps at its latest main (oaka's benchmark client)",
+        "InferenceX repository for /<year>/nocopy/InferenceX; init normally refreshes main, \
+         while --keep-infx preserves an existing checkout (oaka's benchmark client)",
     ),
     (
         "infx_local",
@@ -92,7 +93,7 @@ impl State {
         self.root.join("container_home")
     }
 
-    /// Effective value of a known key: explicit setting, else default, `{year}` expanded.
+    /// Effective value of a known key: explicit setting or default, with `{year}` expanded.
     pub fn get(&self, key: &str) -> Result<Option<String>> {
         let (_, default, _) = KEYS
             .iter()
@@ -163,9 +164,9 @@ pub fn work_week() -> String {
     format!("ww{:02}", chrono::Local::now().iso_week().week())
 }
 
-/// Names the checkout of this repo an agent works from: CLAUDE.md, the skills and the
-/// tools' sources.  On the console it is what `akao init` ships; in a worker,
-/// the worker's own clone at [`WORKER_REPO`].
+/// Repo checkout used by an agent: CLAUDE.md, skills and tool sources.
+/// On the console, `akao init` ships this checkout; in a worker, it is the worker's
+/// own clone at [`WORKER_REPO`].
 pub const REPO_ROOT_ENV: &str = "AKAO_REPO_ROOT";
 
 /// Where `akao init` puts a worker's clone of the repo: its home, a bind mount.
@@ -199,8 +200,8 @@ pub fn config_root() -> Result<(PathBuf, &'static str)> {
     }
 }
 
-/// The repo checkout that init ships, checked: a git work tree with CLAUDE.md and
-/// the static oaka the post-commit hook builds into oaka/bin.
+/// Validate the checkout init ships: a git work tree with CLAUDE.md and
+/// the static oaka built by the post-commit hook in oaka/bin.
 pub fn shippable_repo() -> Result<String> {
     let (root, from) = repo_root()?;
     let claude_md = Path::new(&root).join("CLAUDE.md");
@@ -216,12 +217,12 @@ pub fn shippable_repo() -> Result<String> {
     Ok(root)
 }
 
-/// Names an agent's artifact root: the directory holding its numbered dirs.  `akao init`
-/// pins a worker's into its container; on the console it is the controller's own.
+/// Agent artifact root: the directory holding its numbered dirs.  `akao init`
+/// pins the worker's root into its container; on the console, this is the controller's root.
 pub const ARTIFACT_ROOT_ENV: &str = "AKAO_ARTIFACT_ROOT";
 
-/// A controller's name, given by the user when they assign it: its record is then
-/// `/<year>/<week>/controller/<name>`, its own, instead of the week's shared one.
+/// User-assigned controller name: gives it its own record at
+/// `/<year>/<week>/controller/<name>` instead of the week's shared record.
 pub const CONTROLLER_ENV: &str = "AKAO_CONTROLLER";
 
 /// The console agent's artifact root and where it came from: `$AKAO_ARTIFACT_ROOT` when
@@ -260,9 +261,9 @@ pub fn controller_root(
     }
 }
 
-/// A controller name is one plain path component: letters, digits, `.`, `_`, `-`, not
-/// starting with `.` or `-`, and not all digits (a three-digit name would read as a record
-/// number in the shared root).
+/// A controller name is one plain path component of at most 64 characters: letters,
+/// digits, `.`, `_`, `-`; no leading `.` or `-`, and not all digits (a three-digit name
+/// would be read as a record number in the shared root).
 pub fn check_controller_name(n: &str) -> Result<()> {
     let plain = !n.is_empty()
         && n.len() <= 64

@@ -75,9 +75,10 @@ arch = []
 [variant.trace.args]
 enable-mixed-chunk = false
 
-# gpt-oss-120b/base1111 at TP2: both partitions of one DPX GPU.  The TP2 layout of base1111 (TP1 recipe:
-# read base1111.toml first).  Extends gpt-oss-120b/perf1101-tp2, which extends base1028-tp2 (RCCL all-reduce).
-# Only the differences are here:
+# gpt-oss-120b/base1111 at TP2: both partitions of one DPX GPU. Inherits perf1101's TP2
+# variant (legacy name gpt-oss-120b/perf1101-tp2, with base1028's RCCL all-reduce)
+# plus this file's top-level settings.
+# Only the TP2 differences and evidence follow:
 #   disable-custom-all-reduce = false (drops base1028-tp2's true, so custom all-reduce is on)
 #       Nov01, task 6002: AITER #7155 (b383e3fdd).  Decode collectives 3.04 -> 0.52 ms/step; the in-layer all-reduce
 #       is aiter::ar_ll_gfx1250 at 5-7.5 us/call.  Fusion (--enable-aiter-allreduce-fusion) stays OFF: 18 us/call, slower.

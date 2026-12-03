@@ -11,7 +11,7 @@
 #   plan override: {{ line | comment }}
 {% endfor %}
 #
-# Runs in the foreground; scripts/run_all.sh starts it in the background with its log in logs/.
+# Runs in the foreground; scripts/step.sh starts it in the background and logs it under logs/.
 #   bash {{ self_path }}
 set -euo pipefail
 
@@ -94,11 +94,10 @@ for d in sys.argv[1].split(","):
 PY
 {% endif %}
 
-# Empty compile caches at every start, as InferenceX's runners give each job its own: every
-# server compiles its kernels from nothing, so servers measured one after another start
-# alike instead of the later ones reusing the earlier ones' kernels.  step.sh puts them in
-# the artifact root's misc/ (the step's logs/ outside a root); the plan's or profile's env below
-# may still point any of them elsewhere.
+# Start with private, empty compile caches, as InferenceX's runners do, so later servers
+# cannot reuse earlier servers' compiled kernels. step.sh places them under the artifact
+# root's misc/ (or the step's logs/ outside a root). Plan/profile env below may override
+# individual cache locations.
 {% if caches_dir %}
 DEFAULT_CACHE={{ caches_dir | q }}/cache_{{ name }}
 {% else %}
@@ -122,9 +121,9 @@ export PYTHONPATH={{ pythonpath | q }}${PYTHONPATH:+:$PYTHONPATH}
 export {{ kv[0] }}={{ kv[1] | q }}
 {% endfor %}
 {% if profiler_env %}
-# A trace client profiles this server: SGLang's profiler V2, which captures by stage, and the
-# local admin key its /start_profile and /flush_cache need since sgl-project/sglang#52929 (the
-# trace driver sends it; not a credential).  oaka's, like the visible devices; not the profile's.
+# A trace client needs SGLang profiler V2's by-stage captures and a local admin key for
+# /start_profile and /flush_cache since sgl-project/sglang#52929. The driver sends the key
+# (not a credential); oaka owns these settings, like visible devices, not the profile.
 {% for kv in profiler_env %}
 export {{ kv }}
 {% endfor %}

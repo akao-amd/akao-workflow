@@ -42,12 +42,12 @@ from pathlib import Path
 ADMIN_KEY = "{{ admin_key }}"
 {% raw %}
 START_AT, STOP_AT = 0.5, 0.85
-DECODE_STEPS, PREFILL_STEPS = 10, 10  # defaults of --decode-steps, --prefill-steps (the plan's; 0: decode only)
+DECODE_STEPS, PREFILL_STEPS = 10, 10  # plan-overridable defaults; --prefill-steps 0 means decode only
 # SGLang's defaults, sent explicitly so that another revision's defaults cannot change the traces.
 PROFILER_OPTS = {"with_stack": True, "record_shapes": False, "activities": ["CPU", "GPU"]}
 POLL_S = 0.05
-# Once the requests are done: how long a capture's first file may take to appear (profiler
-# exports can lag the step that ended the capture), and how long all of them to be written.
+# After requests finish, allow time for the first file to appear and all rank files to
+# finish writing: profiler exports can lag the step that ended the capture.
 APPEAR_GRACE_S = 5
 WRITE_GRACE_S = 120
 
@@ -64,8 +64,11 @@ def post(url: str, body: dict | None = None, timeout: float = 600.0) -> tuple[in
 
 
 def trace_steps(path: str) -> list[dict]:
-    """The step spans of a trace, one per forward step in time order.  Each appears on the CPU
-    (user_annotation) and on the GPU (gpu_user_annotation); the CPU one is counted."""
+    """Return one span per forward step, in time order.
+
+    Steps appear as both CPU user_annotation and GPU gpu_user_annotation events;
+    count only the CPU events.
+    """
     with gzip.open(path, "rt") as f:
         events = json.load(f)
     events = events.get("traceEvents", events) if isinstance(events, dict) else events
@@ -91,9 +94,11 @@ def trace_files(trace_dir: str, prefix: str, stage: str) -> list[str]:
 
 def wait_trace(trace_dir: str, prefix: str, stage: str, tp: int, ended=lambda: False,
                appear_s: float = APPEAR_GRACE_S) -> list[str] | None:
-    """The capture's files once every rank's is written and stable; None when the requests are
-    done (`ended()`) and no file appeared within `appear_s` (the capture never fired), or the
-    files did not complete within WRITE_GRACE_S."""
+    """Return capture files once every rank's file is nonempty and stable.
+
+    After requests end (`ended()`), return None if no file appears within `appear_s`
+    or the files remain incomplete after WRITE_GRACE_S.
+    """
     last, ended_at = None, None
     while True:
         hits = trace_files(trace_dir, prefix, stage)

@@ -1,12 +1,11 @@
 //! `akao open <nick> <name>`: open the worker's agent (`claude` in akao_<name>) in a new window
 //! of this console's tmux, named <name>, so the controller and the user see it side by side.
 //!
-//! The window runs `docker -H ssh://<nick> exec -it akao_<name> bash -lc 'exec claude ...'`:
-//! the worker's login shell (its ~/.bash_profile holds the gateway key; nothing secret leaves
-//! the console), with the worker's clone of the repo as an extra working directory, marked
-//! trusted in the worker's ~/.claude.json first (PRETRUST).  The
-//! window gets our AKAO_CONFIG_ROOT: docker's ssh goes through the `ssh` wrapper, which reads
-//! akao's ssh config from it, and the tmux server's environment may lack it.
+//! The window runs `docker -H ssh://<nick> exec -it akao_<name> bash -lc 'exec claude ...'`.
+//! The worker's login shell reads the gateway key from ~/.bash_profile; the command does not
+//! embed it.  The worker's repo clone is an extra working directory, first marked trusted in
+//! ~/.claude.json (PRETRUST).  Pass AKAO_CONFIG_ROOT into the window because the tmux server
+//! may lack it: docker's `ssh` wrapper uses it to locate akao's ssh config.
 
 use crate::exec::{show, Runner};
 use crate::state::{self, State};
@@ -15,13 +14,13 @@ use anyhow::{bail, Context, Result};
 /// The agent in a worker container (installed by init step 9, utils/agent.sh).
 const CLAUDE: &str = "/root/.local/bin/claude";
 
-/// Marks the worker's repo clone trusted in its ~/.claude.json, as the folder-trust dialog
-/// does, before the agent starts.  Claude Code 2.1.327 (ww47) asks "Adding a new directory"
-/// for an `--add-dir` it has no trust record of, says the answer "holds for this session",
-/// and asks again and again (11-18, megamoe workers on e21-4); a stored record skips it.
-/// The path comes in as argv[1] (never spliced into code); the file is rewritten only when
-/// the record is missing, through a 0600 temp file renamed over the symlink's target, other
-/// keys kept.  Best effort: if it fails, the agent starts anyway and asks.
+/// Mark the worker's repo clone trusted in ~/.claude.json before starting the agent,
+/// as the folder-trust dialog does.  Claude Code 2.1.327 (ww47) repeatedly asks "Adding a
+/// new directory" for an untrusted `--add-dir`, despite saying the answer "holds for this
+/// session" (11-18, megamoe workers on e21-4).  A stored record avoids the repeated dialog.
+/// Take the path from argv[1], never splice it into code.  Update only when trust is not
+/// already accepted, preserving other keys and replacing the symlink's target through a
+/// 0600 temp file.  Best effort: on failure, start the agent and let it ask.
 const PRETRUST: &str = r#"import json, os, sys
 d = sys.argv[1]
 if not d: sys.exit(1)

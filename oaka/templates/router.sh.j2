@@ -18,7 +18,7 @@ fi
 export {{ kv[0] }}={{ kv[1] | q }}
 {% endfor %}
 
-# Two routers take these servers; the first found runs:
+# Two router implementations are supported; prefer the binary when available:
 #   {{ command_bin }}  SGLang's router binary (the tree's sgl-router crate): workers by URL, each one's
 #               PD role and bootstrap port read from its /server_info
 #   {{ command }}  the Python router of older images: roles and bootstrap ports given here
@@ -27,8 +27,8 @@ SGL_ROUTER=${OAKA_SGL_ROUTER-{{ command_bin }}}
 if [ -n "$SGL_ROUTER" ] && command -v "$SGL_ROUTER" >/dev/null 2>&1; then
     KIND=binary
     ROUTER=("$SGL_ROUTER")
-    # sgl-router loads a tokenizer from --tokenizer-path (a tokenizer.json file or an HF repo id),
-    # default --model-id: a model directory needs its file named.
+    # --tokenizer-path accepts a tokenizer.json file or HF repo ID, defaulting to --model-id.
+    # For a local model directory, name tokenizer.json explicitly.
     TOKENIZER=()
     if [ -f {{ model }}/tokenizer.json ]; then
         TOKENIZER=(--tokenizer-path {{ model }}/tokenizer.json)

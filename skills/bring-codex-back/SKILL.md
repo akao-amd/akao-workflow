@@ -1,6 +1,6 @@
 ---
 name: bring-codex-back
-description: Diagnose and repair a Codex CLI (`codex`) that cannot use its shell — commands come back empty, "Script error: SyntaxError", or every turn dies with `Tool 'tool_search' is not supported with gpt-5-codex` — and switch codex to another AMD LLM Gateway model (e.g. GPT-6.1-Sol). Covers the model-name/deployment mismatch behind it, the gateway's per-deployment URLs, the stale app-server daemon that keeps old config in memory, and driving the codex TUI over tmux to verify. Use when asked to fix, unblock, or "bring back" a codex session, when codex says it gets no output from ls/cat, or when asked to make codex use a newer model.
+description: Diagnoses and repairs Codex CLI shell failures and AMD LLM Gateway model switches. Use to fix empty ls/cat output, Script error SyntaxError, unsupported tool_search errors, model/provider deployment mismatches, stale app-server daemon config, or a request to unblock or bring back a Codex session or use a newer model. Covers read-only diagnosis, deployment probes, targeted config/catalog fixes, daemon/TUI restart, and tmux verification.
 metadata:
   author: akao
   version: "1.0.0"
@@ -12,33 +12,37 @@ compatibility:
 
 # bring-codex-back
 
-Codex runs here against the AMD LLM Gateway (Azure OpenAI), not OpenAI's own backend.
-Three things decide whether its shell works, and each broke once (ww42, 2026-10-10):
+This installation uses the AMD LLM Gateway (Azure OpenAI), not OpenAI's backend.
+Shell failures can come from three separate choices (ww42, 2026-10-10):
 
-1. **Which tools codex offers** — chosen from the *model name* in `~/.codex/config.toml`,
-   looked up in `~/.codex/model_catalog.json` (`model_catalog_json = ...`).
-2. **Which model actually answers** — chosen by the provider's `base_url`. The gateway
-   routes by URL path: `https://llm-api.amd.com/openai/<deployment>` always serves
-   `<deployment>`, whatever the `model` line says.
-3. **Which process reads config and catalog** — the TUI does not call the model itself; it
-   goes through a background **app-server daemon** that loads them *once, at its start*.
+1. **Offered tools**: Codex looks up `model` from `~/.codex/config.toml` in
+   `~/.codex/model_catalog.json` (`model_catalog_json = ...`).
+2. **Served model**: the provider's `base_url` selects the deployment.
+   `https://llm-api.amd.com/openai/<deployment>` serves `<deployment>` regardless of
+   the `model` setting.
+3. **Loaded configuration**: the TUI uses a background **app-server daemon**, which
+   reads config and catalog only at startup.
 
-**The rule: `model` must equal the last path segment of its provider's `base_url`.** Then
-the stock catalog entry is right for the model that answers. Every failure below was a
-break of this rule, or a daemon that had not seen the fix yet.
+**Match `model` to the final path segment of its provider's `base_url`.**
+This aligns the stock catalog's tools with the served model. Also check provider
+syntax, deployment-specific tool support, and whether the daemon loaded your edits.
+
+Follow the repo's [role](../../CLAUDE.md#the-two-roles) and
+[credential](../../CLAUDE.md#credentials) rules. Troubleshooting does not change your
+assigned role or grant control of a user-owned tmux window.
 
 ## Symptoms → cause
 
 | What you see | Cause |
 |---|---|
-| Codex says every command returns nothing; rollout shows `exec` calls answered with `Script error: SyntaxError` or `Script completed ... Output:` empty; or it retries `exec {"cmd":"ls"}` in a loop | Model name is a `tool_mode: "code_mode_only"` entry (e.g. `gpt-5.6-sol`, `gpt-6.1-sol`) but the provider URL ends in `/gpt-5-codex`: codex offers only a JavaScript `exec` tool, and gpt-5-codex sends `{"cmd":"ls"}` to it as JavaScript. |
-| Same, right after `/model <newer model>` in the TUI | `/model` changes only the model *name* (and saves it to `config.toml`); the provider, hence the URL, stays. Switch to a provider for that deployment (step 2a). |
-| `BadRequest ... Tool 'tool_search' is not supported with gpt-5-codex-2025-09-15` | Running gpt-5-codex and its catalog entry has `supports_search_tool: true`; that deployment rejects the tool (the gpt-6.x deployments accept it). Often why someone switched to a `*-sol` name, which caused the first row. |
-| `--profile X cannot be used while config.toml contains legacy ... [profiles.X]` | Profiles moved to `~/.codex/X.config.toml` (step 2a). |
+| Empty shell output, `Script error: SyntaxError`, `Script completed ... Output:` with no output, or repeated `exec {"cmd":"ls"}` | A `tool_mode: "code_mode_only"` model name (`gpt-5.6-sol`, `gpt-6.1-sol`) points at `/gpt-5-codex`. Codex offers JavaScript `exec`; gpt-5-codex submits `{"cmd":"ls"}` as JavaScript. Match model and provider (2a). |
+| Same failure after `/model <newer model>` | `/model` saves only the name in `config.toml`; it leaves the provider URL unchanged. Select a provider for that deployment (2a). |
+| `BadRequest ... Tool 'tool_search' is not supported with gpt-5-codex-2025-09-15` | gpt-5-codex rejects `supports_search_tool: true`; gpt-6.x accepts it. Disable search only for gpt-5-codex (2b). Renaming it to `*-sol` instead causes the first failure. |
+| `--profile X cannot be used while config.toml contains legacy ... [profiles.X]` | Move profiles to `~/.codex/X.config.toml` (2a). |
 | `Error loading config.toml: wire_api = "chat" is no longer supported` | Set `wire_api = "responses"` on that provider. |
-| `BadRequest ... Invalid value: 'custom'` (o3) | Freeform apply_patch tool; unset it on the o3 catalog entry (step 2b). |
-| Fixed config or catalog, `codex exec` works, but the TUI still shows the old error | The app-server daemon started before the fix and still holds the old files. Restart the daemon, then the TUI. |
-| Shell works, but codex keeps running `true` (or `echo`, `sleep`) and never finishes | Its prompt (`model_messages.instructions_template`) is written for newer models: "updates to the `commentary` channel, every 30s". gpt-5-codex fakes updates with no-op commands. Seen in `codex exec`, not in the TUI. See "Optional: the `true` loop". |
+| `BadRequest ... Invalid value: 'custom'` (o3) | o3 rejects freeform apply_patch. Unset it in o3's catalog entry (2b). |
+| `codex exec` works after edits, but the TUI retains the error | The daemon still holds old config/catalog. Restart it, then the TUI (2d–2e). |
+| Shell works, but repeated `true`, `echo` or `sleep` prevents completion | The newer-model `model_messages.instructions_template` requests commentary updates every 30s. gpt-5-codex imitates them with no-op commands. Observed in `codex exec`, not the TUI; see "Optional: the `true` loop". |
 
 ## 1. Diagnose (read-only)
 
@@ -46,41 +50,43 @@ break of this rule, or a daemon that had not seen the fix yet.
 python3 -I ${AKAO_REPO_ROOT:-/root/akao-workflow}/skills/bring-codex-back/scripts/diagnose.py
 ```
 
-It prints the configured model and provider URL (and whether they match), the catalog
-entry's `tool_mode` and `supports_search_tool` (flagged only where they break: code mode
-on a mismatched URL, `tool_search` on gpt-5-codex), whether the app-server daemon started
-before the catalog or config last changed, the running codex TUIs, and the tool calls and
-errors from the latest session. Each line marked `!!` names its fix below.
+The read-only script reports model/provider alignment, catalog `tool_mode` and
+`supports_search_tool`, daemon start time versus config/catalog edits, running TUIs,
+and recent session calls/errors. It flags code mode only on mismatched deployments,
+and `tool_search` only on gpt-5-codex. Each `!!` line points to a fix below.
 
-Which deployments the gateway has (sends a 16-token request to each; never prints the key):
+Probe available deployments with a 16-token request to each; the script never prints
+the key:
 
 ```bash
 bash ${AKAO_REPO_ROOT:-/root/akao-workflow}/skills/bring-codex-back/scripts/probe_gateway.sh            # likely names
 bash ${AKAO_REPO_ROOT:-/root/akao-workflow}/skills/bring-codex-back/scripts/probe_gateway.sh gpt-7-sol  # or your own
 ```
 
-`200` = usable, `400 ... not found` = no such deployment, `426` = being retired (date in the
-message). On 2026-10-10: gpt-6.1-sol, gpt-6-sol, gpt-6-luna, gpt-6-astra, gpt-5.6-sol, gpt-5.5,
-gpt-5.x-codex, gpt-5 served; o3 and gpt-5.2 retiring (o3 on 2026-10-15).
-`https://llm-api.amd.com/openai/models` lists models too, but includes non-Responses ones.
+`200` means usable; `400 ... not found`, absent; `426`, retiring with a date in the
+message. Probe current availability rather than relying on historical results.
+On 2026-10-10, gpt-6.1-sol, gpt-6-sol, gpt-6-luna, gpt-6-astra, gpt-5.6-sol, gpt-5.5,
+gpt-5.x-codex and gpt-5 served; o3 and gpt-5.2 were retiring (o3: 2026-10-15).
+`https://llm-api.amd.com/openai/models` also lists models, including non-Responses ones.
 
-To read a session yourself: rollouts are `~/.codex/sessions/YYYY/MM/DD/rollout-*-<thread>.jsonl`;
-the `turn_context` lines carry `model`, `sandbox_policy`, `approval_policy`; tool calls are
-`payload.type` `function_call` / `custom_tool_call`, their results `*_output`. The logs DB is
-`~/.codex/logs_2.sqlite` (no `sqlite3` binary here; use Python's `sqlite3`, opened `?mode=ro`).
+For manual inspection, read `~/.codex/sessions/YYYY/MM/DD/rollout-*-<thread>.jsonl`.
+`turn_context` carries `model`, `sandbox_policy` and `approval_policy`.
+Tool-call `payload.type` values are `function_call` / `custom_tool_call`; results use
+`*_output`. Open `~/.codex/logs_2.sqlite` with Python's `sqlite3` and `?mode=ro`;
+the `sqlite3` binary is not installed here.
 
 ## 2. Fix
 
-Back up before editing; both fixes are local and an update of codex or its catalog can undo them.
+Back up before editing. Codex/catalog updates can overwrite these local fixes.
 
 ```bash
 cp -p ~/.codex/config.toml      ~/.codex/config.toml.bak-$(date +%Y%m%d)
 cp -p ~/.codex/model_catalog.json ~/.codex/model_catalog.json.bak-$(date +%Y%m%d)
 ```
 
-**a. Model name matches the deployment its provider points at.** One provider per
-deployment; the top-level `model` / `model_provider` pair picks one. To add a model (here
-GPT-6.1-Sol, the working default since 2026-10-10), in `~/.codex/config.toml`:
+**a. Match model and deployment.** Define one provider per deployment. Select it with
+top-level `model` / `model_provider`. Example in `~/.codex/config.toml`, using the
+GPT-6.1-Sol default established on 2026-10-10:
 
 ```toml
 model = "gpt-6.1-sol"
@@ -94,40 +100,44 @@ query_params = { api-version = "2025-04-01-preview" }
 env_http_headers = { "Ocp-Apim-Subscription-Key" = "AMD_LLM_API_KEY" }
 ```
 
-and, for `codex -p gpt61sol`, a file `~/.codex/gpt61sol.config.toml` with top-level keys:
+For `codex -p gpt61sol`, put these top-level keys in `~/.codex/gpt61sol.config.toml`:
 
 ```toml
 model = "gpt-6.1-sol"
 model_provider = "gpt61sol_gateway"
 ```
 
-**Profiles are files, not tables** (Codex 0.134+): `codex -p X` reads `~/.codex/X.config.toml`
-and *refuses to start* while `config.toml` still has a `[profiles.X]` table or a
-`profile = "X"` key. Move each legacy table into its own file and delete it.
-`wire_api = "chat"` anywhere makes the whole `config.toml` fail to load; use `"responses"`.
+**Profiles are files, not tables** (Codex 0.134+). `codex -p X` reads
+`~/.codex/X.config.toml` and refuses to start while `config.toml` contains legacy
+`[profiles.X]` or `profile = "X"`. Move each table into its own file and remove the
+legacy entries. Any `wire_api = "chat"` prevents the whole config from loading;
+use `"responses"`.
 
-The setup scripts write all of this: `utils/agent.sh` in the akao-workflow repo (`$AKAO_REPO_ROOT`) and
-https://github.com/akao-amd/codex `setup-codex-cli.sh` (checkout `/2026/nocopy/codex`),
-both updated 2026-10-10; tested with `-p` default, `gpt5`, `o3`.
+The setup scripts write this configuration: `$AKAO_REPO_ROOT/utils/agent.sh` and
+`setup-codex-cli.sh` in [akao-amd/codex](https://github.com/akao-amd/codex)
+(checkout `/2026/nocopy/codex`). Both were updated 2026-10-10 and tested with `-p`
+profiles default, `gpt5` and `o3`.
 
-Try a new pair before writing it, with `-c` overrides on `codex exec` (step c):
+Test a new pair before saving it, using `codex exec` with `-c` overrides (2c):
 `-m gpt-6.1-sol -c model_provider=gpt61sol_gateway -c 'model_providers.gpt61sol_gateway={ name="...", base_url="...", wire_api="responses", query_params={ api-version="2025-04-01-preview" }, env_http_headers={ "Ocp-Apim-Subscription-Key"="AMD_LLM_API_KEY" } }'`.
 
-Do not pick a model with `/model` in the TUI unless its provider already points at that
-deployment: `/model` changes the name only, and saves it.
+Use TUI `/model` only when the provider already targets that deployment; it saves
+the model name without changing the URL.
 
-**b. Only on gpt-5-codex: no `tool_search`.** The gpt-6.x deployments accept the tool; leave their entries alone.
-(o3 needs one more: its deployment rejects freeform tools — `Invalid value: 'custom'` — so its
-entry needs `"apply_patch_tool_type": null`; `"function"` is not a valid value in 0.162.)
+**b. Disable `tool_search` only for gpt-5-codex.** Leave gpt-6.x entries unchanged;
+those deployments accept it. Separately, o3 rejects freeform tools
+(`Invalid value: 'custom'`): set its `"apply_patch_tool_type": null`.
+`"function"` is invalid in Codex 0.162.
 
 ```bash
 python3 -I ${AKAO_REPO_ROOT:-/root/akao-workflow}/skills/bring-codex-back/scripts/patch_catalog.py gpt-5-codex
 ```
 
-Sets `supports_search_tool: false` on the entry; it prints the old and new value and changes nothing else.
+The script sets only `supports_search_tool: false` on the named entry and reports
+the old and new values. It does not apply the separate o3 fix.
 
-**c. Check outside the daemon first.** `codex exec` runs in-process and reads the files
-fresh, so it isolates a and b from the daemon (add `-m` / `-c` to try a pair not yet written):
+**c. Test without the daemon.** `codex exec` reads files in-process, isolating config
+and catalog fixes from stale daemon state. Add `-m` / `-c` to test unsaved settings:
 
 ```bash
 cd <trusted project dir>
@@ -136,61 +146,73 @@ timeout 300 codex exec --skip-git-repo-check \
 sleep 45; cat /tmp/codex_test.log
 ```
 
-- `</dev/null` is required, or it waits for stdin ("Reading additional input from stdin...").
-- Write to a file, not `| tail`: `tail` prints nothing until codex exits, so a hang looks like silence.
-- Look for `exec /bin/bash -lc ls ... succeeded` followed by the real listing.
+- Keep `</dev/null`; otherwise Codex waits at "Reading additional input from stdin...".
+- Log to a file, not `| tail`, which hides output until Codex exits.
+- Verify `exec /bin/bash -lc ls ... succeeded` and the actual listing.
 
-**d. Restart the daemon** so the TUI gets the new config and catalog. Every codex TUI on the box shares
-it and will lose its connection — check that none is mid-turn, and ask the user if it is not
-your session:
+**d. Restart the daemon** to load the edits. All Codex TUIs on the box share it and
+will disconnect. Check that none is mid-turn; ask the user before affecting a
+session that is not yours:
 
 ```bash
 codex app-server daemon restart      # JSON lines; ends with {"status":"restarted","pid":...}
 ps -eo pid,lstart,args | grep '[a]pp-server --listen'   # new start time
 ```
 
-**e. Restart each TUI.** A TUI that was attached to the old daemon keeps failing until it
-is restarted: Ctrl+C twice, then `codex` (the `~/.local/bin/codex` wrapper checks
-`AMD_LLM_API_KEY` and execs `/root/node_modules/.bin/codex`).
+**e. Restart each affected TUI.** Old-daemon connections keep failing until restart:
+Ctrl+C twice, then `codex`. The `~/.local/bin/codex` wrapper checks `AMD_LLM_API_KEY`
+and execs `/root/node_modules/.bin/codex`.
 
 ## 3. Verify in the TUI over tmux
+
+Read panes freely. Write only for the user's requested task or a scoped standing
+grant. Announce **"driving `<name>`"** before writes and **"done — yours"** afterward;
+keep the interval short. Follow the controller skill's
+[window-ownership rules](../controller/SKILL.md#the-workers-agent).
+In **worker windows**, standing permission covers only folder trust ("Yes, I trust
+this folder": `Down`, then `C-m`) and outside-directory reads ("1. Yes, and keep
+allowing any reads outside the working directories": `C-m` when `❯` selects it).
+Verify the exact prompt with nothing typed into it; use the same announcements.
+Do not treat other or uncertain permission dialogs as yours.
+The pane below is an example; use the intended session's pane.
 
 ```bash
 tmux list-panes -a -F '#{session_name}:#{window_index}.#{pane_index} #{pane_pid} #{pane_current_command}'
 pgrep -P <pane_pid> -a                          # is codex running in that pane?
 tmux send-keys -t :3.0 -l "Run ls and cat rustfmt.toml, then show me the exact output."
-sleep 1; tmux send-keys -t :3.0 Enter           # separate keystroke, see below
+sleep 1; tmux send-keys -t :3.0 C-m             # submit separately, as in the controller procedure
 sleep 40; tmux capture-pane -p -t :3.0 -S -100 | grep -v '^\s*$' | tail -40
 ```
 
-Then check the session's tool calls (the `diagnose.py` tail does this): expect
-`exec_command {"cmd":"ls"}` etc., and no run of `true`.
+Then inspect the session's recent tool calls with `diagnose.py`.
+Expect `exec_command {"cmd":"ls"}` and no `true` loop.
 
 ## Pitfalls met while doing this
 
-- **Text and Enter in one `send-keys`** — the TUI treats the fast burst as a paste, and the
-  Enter becomes part of the text. Send the text with `-l`, then `Enter` in its own call.
-- **Testing a setup script without touching `~/.codex`:** run its config step with
+- **Separate text and submission.** A fast combined `send-keys` becomes a paste with
+  Enter inside it. Send text with `-l`, then `C-m` in a separate call; plain `Enter`
+  did not submit in the Codex sessions documented by the controller procedure.
+- **Test setup without changing `~/.codex`.** Run its config step with
   `HOME=<scratch>` and then `HOME=<scratch> CODEX_HOME=<scratch>/.codex codex exec ...`
-  (`exec` does not use the daemon). Run the profiles one after another: parallel runs on a
-  fresh scratch home log harmless sqlx/skills-install ERRORs.
-- **`pkill -f '<pattern>'`** also matches the shell running the `pkill` (its command line
-  contains the pattern) and kills it (exit 143/144). Use `pgrep -f 'exe[c]'`-style patterns
-  or kill explicit PIDs.
-- **Two codex binaries:** `/root/.local/bin/codex` is a wrapper; the real CLI is
-  `/root/node_modules/.bin/codex`; the daemon runs its own copy from
-  `~/.codex/packages/app-server-daemon/releases/<ver>/`, which may be a newer version.
-- **Hand edits to the catalog or the providers in `config.toml` do not reach running TUIs** —
-  restart the daemon (step d), then the TUIs, after each.
-- **Esc** interrupts a looping turn in the TUI (`tmux send-keys -t <pane> Escape`).
-- `~/.codex/config.toml` is rewritten by codex itself (e.g. `[tui.model_availability_nux]`
-  counters); edit specific lines, do not replace the whole file from an old copy.
+  (`exec` bypasses the daemon). Test profiles sequentially; parallel runs on a fresh
+  scratch home produce harmless sqlx/skills-install ERRORs.
+- **Avoid self-matching process patterns.** `pkill -f '<pattern>'` can match and kill
+  its invoking shell (exit 143/144). Use `pgrep -f 'exe[c]'`-style patterns or explicit PIDs.
+- **Distinguish binaries.** `/root/.local/bin/codex` wraps
+  `/root/node_modules/.bin/codex`. The daemon has a separate, possibly newer copy in
+  `~/.codex/packages/app-server-daemon/releases/<ver>/`.
+- **Reload hand edits.** After catalog or provider changes, restart the daemon (2d),
+  then affected TUIs (2e).
+- **Interrupt loops with Esc** (`tmux send-keys -t <pane> Escape`).
+- **Edit config selectively.** Codex updates `~/.codex/config.toml` itself, including
+  `[tui.model_availability_nux]` counters. Do not overwrite it with an old full copy.
 
 ## Optional: the `true` loop
 
-If codex has shell output but keeps running no-op commands, edit the
-`instructions_template` of the model's entry in `model_catalog.json` (back it up first),
-then do step d:
+If shell output works but no-op calls continue, the following optional change edits
+the gateway model's system prompt. Agree it with the user first. Back up
+`model_catalog.json`, edit that model's `instructions_template`, then restart the
+daemon (2d) and affected TUIs (2e):
 
 - In `# Working with the user`, replace the two-channel list (`commentary` / `final`) with:
   "You do your work by calling the provided tools directly. When done, reply with a
@@ -199,7 +221,7 @@ then do step d:
   `commentary` lines; add "Never run no-op or placeholder commands (`true`, `echo`, `sleep`)
   to send an update or pass time. Once you have the information, stop and answer."
 
-This changes the system prompt the gateway model receives, so agree it with the user first.
+Limit this change to the affected model entry.
 
 ## Rollback
 

@@ -1,16 +1,20 @@
 
-# Akao-workflow
+# akao-workflow
 
-This CLI tool is to simplify tedious operations during my day work as an engineer.  A local is my main console, while LLM/AI workloads and R&D are deployed to containers on remote Linux machines, some of which requires indirect hops.
+Two CLI tools reduce the routine work of running LLM experiments in containers on remote
+Linux boxes, including boxes reached through SSH hops. The local console controls workers
+directly; the host remains a transport and resource layer. Deterministic CLI operations
+provide reproducible execution, while an agent handles task-specific judgment.
 
-The essence of this tool is to skip the remote host, the physical intermediate layer, but let me directly control remote container (or worker) from local.  It keeps most things deterministic as traditional CLI tools did, but augmented with modern LLM agent so that a flexible working experience is possible.
+Both tools are written in Rust for `x86_64-unknown-linux-gnu`. `oaka` also has static musl
+builds for x86_64 and aarch64 (the ARM64 GB300 trays), so it can run across worker images.
 
-Both tools are written in Rust for `x86_64-linux-gnu`; `oaka` is also built static (musl)
-for x86_64 and aarch64 (the ARM64 GB300 trays), since it runs in whatever image a worker has.
-
-Where the how lives: akao usage `README.md`; oaka reference `oaka/README.md`; how to change
-the code `CLAUDE.md`; tests `TEST.md`.  This file keeps the intent and the decisions, with
-their reasons.
+Documentation ownership: [README.md](README.md) covers akao usage;
+[oaka/README.md](oaka/README.md) covers oaka; [DEVELOPMENT.md](DEVELOPMENT.md) covers code
+changes and implementation invariants; [TEST.md](TEST.md) covers tests.
+[CLAUDE.md](CLAUDE.md) (also `AGENTS.md`) provides orientation and shared rules, with
+role-specific practice in `skills/<role>/SKILL.md`. This file records intent, decisions,
+reasons and open designs, not operating instructions.
 
 ## Status
 
@@ -19,14 +23,14 @@ their reasons.
 - Milestone 2 — the stack, A-B-A and bisect: `[stack.<package>]`, the library's
   `stacks.toml`, `commits` and `bisect` plans, `draft --stack`, `doctor` checks.  Built in
   ww42 with hermetic tests (a stand-in package in a scratch git repo).  `stacks.toml` has
-  recipes for SGLang, AITER (gfx942/gfx950 and gfx1250) and Triton (gfx1250 only), each
-  built and served once on gfx950 (Triton's keyed for gfx950 by hand; TEST.md, layer 2).
+  recipes for SGLang, AITER (gfx942/gfx950 and gfx1250) and Triton (gfx1250 only). Each
+  was built and served once on gfx950, with Triton manually keyed for gfx950 (TEST.md, layer 2).
 - Mirror and engines (ww42 weekend): `akao mirror`, profiles for vllm and ATOM, pinned
   artifact roots.  Hermetic tests (stand-in vllm/ATOM servers, a scratch InferenceX repo,
   stand-in ssh/docker/curl).  First real mirror 2026-10-13: `--dashboard` brought up the
   dashboard's gpt-oss-120b MI355X vllm run on n10-17 (vllm/vllm-openai-rocm:v0.22.0; it
-  needed the entrypoint override).  No plan has run in a mirror yet (the console's `/2026`
-  holds none, 2026-10-24).
+  needed the entrypoint override). As of 2026-10-24, no plan was recorded as having run in
+  a mirror; the console's `/2026` held none.
 - Clients and shapes (ww43): `lockstep` fixed-seq clients and `trace` clients (2026-10-19),
   prefill-decode disaggregation profiles (`[pd]`, 10-22; first one
   `gpt-oss-120b/base1021-tp2-pdd`).  Hermetic tests with stand-in schedulers and routers.
@@ -36,49 +40,47 @@ their reasons.
 
 ## Local driver: `akao`
 
-Subcommands in the style of `git` or `docker`; the console reaches each worker through ssh to
-its box's docker.
+Git/docker-style subcommands; the console reaches a worker through SSH to its host's Docker.
 
 ### Decisions on bringing up a worker (`akao init`)
 
-- **A worker is a container named `akao_<name>`**, the name a brief description of its
-  purpose, never docker's random names.
+- **A worker is a container named `akao_<name>`**, with a brief purpose-based name, not
+  a Docker-generated name.
 - **What differs between boxes is one row of `hosts.tsv`**: model path, docker socket, host
   home, and extra `docker run` arguments (`rest`, appended to the fixed skeleton, never
   replacing it).  Why: the boxes' specs differ (models on various drives, docker storage
-  moved to another drive for space), and on a shared account (`amd`, `root`) my home is a
-  directory I export as `HOME` by hand, the root of everything after.  How to reach a box
-  (host names, keys, logins) stays in ssh's config, the config root's `.ssh/config`.
+  moved for space), and a shared account (`amd`, `root`) may use a manually exported
+  home directory. Connection details (hostnames, keys, logins) stay in the config root's
+  `.ssh/config`.
 - **The image is required**, with no default per host or global (ww42): a default image goes
   stale silently, and a worker brought up on an old image costs a debug session.  An existing
   worker keeps the image it runs.
-- **The same paths in every worker on every box**: models at `/model`, the box's docker
-  socket at `/var/run/docker.sock` (docker in the worker drives the box's other containers),
-  `<host home>/<year>` at `/<year>` (a year's work all lives under `/2026`, and my history
-  says so), the worker's home, copied once from the template, at `/root`.  Why: briefs,
-  scripts and habits carry over between workers and boxes.
-- **The container only waits** (`--entrypoint sleep <image> infinity`, with `--init`):
-  everything in it runs through `docker exec`.  Why: what an image starts is not the
-  worker's; vllm's images have ENTRYPOINT `vllm serve`, which took `sleep` for a model and
-  exited, and `--rm` removed the container.  `--init` reaps the orphans worker processes
-  leave behind, which `sleep` would not.
-- **Init starts no resident agent or tmux inside the container** (2026-10-31; until then init started a `claude` in a
-  container tmux): the interactive worker agent runs in a window of the console's tmux (`akao open`), where
-  the controller and the user see every worker side by side.  Why: the in-container one was a second,
-  unwatched agent nobody used, and the step broke on an image whose library path shadows the
-  system's libtinfo (rocm/sgl-dev:v0.5.23-rocm724-mi35x-20261031: tmux exits 127).
-  Headless print-mode delegations are separate requests, not another resident agent.
+- **Every worker uses the same paths**: `/model`, `/var/run/docker.sock`,
+  `/<year>` from `<host home>/<year>`, and `/root` from a home template copied once.
+  The Docker socket lets workers control other host containers. Why: the journal and
+  existing scripts already use year roots such as `/2026`; consistent paths keep briefs,
+  scripts and habits portable across workers and boxes.
+- **The container only waits** (`--entrypoint sleep <image> infinity`, with `--init`);
+  work runs through `docker exec`. Why: image entrypoints are not worker startup commands.
+  vllm's `vllm serve` entrypoint interpreted `sleep` as a model, exited, and let `--rm`
+  remove the container. `--init` reaps orphaned worker processes; `sleep` alone cannot.
+- **Init starts no resident agent or tmux inside the container** (2026-10-31). The
+  interactive worker runs in the console's tmux (`akao open`), where user and controller
+  can see the workers together. The former in-container `claude` was unused and unwatched;
+  its tmux also exited 127 when an image shadowed system libtinfo
+  (rocm/sgl-dev:v0.5.23-rocm724-mi35x-20261031). Headless print-mode delegations remain
+  separate requests, not resident agents.
 - **An NVIDIA box gets the same worker** (2026-10-13; fully set up 10-24, for the GB300
   trays): only the `docker run` skeleton differs, `--gpus all` and the flags of a hand-run
   GB300 container (known to work there), plus the host network; mounts, setup steps and oaka
   are the same.  Why: agents and plans should not care which vendor a box has.
 - **Init is idempotent**: every step checks what exists and reuses it.  Why: re-running init
   resumes a half-done worker, and refreshing one (a new clone, a new oaka) is just init again.
-- **InferenceX at `/<year>/nocopy/InferenceX`, brought to origin's latest `main` at every
-  init** (and so every mirror).  Why latest: the checkout is one per box, shared by its
-  workers; cloned once and never pulled, each box stayed at its first init's commit, so
-  boxes ran different benchmark clients without saying so.  Never at the cost of work: a
-  checkout with uncommitted changes or commits of its own `main` is left, with a warning.
+- **InferenceX is shared per box at `/<year>/nocopy/InferenceX` and normally refreshed
+  to origin's latest `main` at init**, including mirror. Why: clone-once behavior left
+  boxes silently running different benchmark clients. Uncommitted changes or local-only
+  `main` commits prevent the refresh and produce a warning. `--keep-infx` preserves an
+  existing checkout for other workers' ongoing measurements.
 
 ### Decisions on reaching boxes and moving files
 
@@ -90,15 +92,14 @@ its box's docker.
 - **A copy keeps its source path** (`akao cp <src> <nick>:`, the normal form).  Why: every
   box's `/<year>` is rsync'd into one superset; a copy at another path nests inside another
   worker's dir there instead of merging with its original.
-- **Host reads and writes run as root: `sudo -n`, else a docker helper.**  A box's `/<year>` and
-  worker homes are root-owned (root containers write them, and docker creates a missing bind
-  source as root): a non-root login uses passwordless sudo; without it, a login in the docker
-  group (the GB300 trays, e21-13) runs the command in a throwaway container with only
-  `<host_home>` mounted, at its own path; else it writes as itself and fails loudly where it
-  does not own the path; never a password prompt mid-command.  Why the helper: writing as the
-  login broke as soon as a container had left a root-owned `/<year>` or `container_home`
-  (03-f3, ww45), and the docker group is root on the box anyway.  `ubuntu:24.04`: small,
-  multi-arch, GNU tar.
+- **Host reads and writes use root when available: `sudo -n`, else a Docker helper.**
+  Root containers and Docker-created bind sources leave `/<year>` and worker homes
+  root-owned. A non-root login therefore uses passwordless sudo, then a Docker-group
+  helper (GB300 trays, e21-13), otherwise its own permissions with explicit failures;
+  commands never pause for a password. The helper mounts only `<host_home>`, at the same
+  path. Why: login-owned writes failed once workers created root-owned paths
+  (03-f3, ww45); Docker-group membership already grants root-equivalent access.
+  `ubuntu:24.04` supplies a small, multi-arch image with GNU tar.
 - **docker reaches the boxes through an `ssh` wrapper on PATH.**  Why: docker's `ssh://`
   contexts run plain `ssh` from PATH and cannot be given `-F`; with akao's own config
   directory docker would silently read `~/.ssh/config` (wrong login, unknown hosts), and a
@@ -111,8 +112,8 @@ its box's docker.
 
 ### Decisions on local Cursor and remote agents
 
-The shared contract lives in `CLAUDE.md`, "Local and remote agents"; role skills keep
-only role-specific practice.
+The shared contract lives in [CLAUDE.md, "Local and remote agents"](CLAUDE.md#local-and-remote-agents);
+role skills keep only role-specific practice.
 
 - **Location is not a role or a permission boundary.** The personal Windows Cursor
   counterpart may initiate remote controller/worker work and service callbacks. Existing
@@ -137,26 +138,24 @@ only role-specific practice.
 
 ## Worker-side plan generator and script compiler: `oaka`
 
-`oaka` runs inside a worker container and is driven by the worker agent or by hand.  It
-distills the deterministic part of the former `sglang-dev` skill (now `skills/worker` in this repo,
-which keeps only what oaka does not do) into a **hybrid tool**: the
-agent (or a human) writes a *plan*; `oaka` compiles the plan into stand-alone scripts that
-anyone can read and rerun without `oaka`.  The point is to stop re-deriving the same
-launch/benchmark scripts per task, and to stop an agent from silently bending criteria
-that must not move (e.g. the InferenceX client policy).
+`oaka` runs inside a worker, driven by its agent or by hand. It extracts deterministic
+execution from the former `sglang-dev` skill (now `skills/worker`, which covers the
+remaining judgment): an agent or human writes a plan; `oaka` compiles it into readable,
+standalone scripts that run without `oaka`. This avoids rebuilding launch/benchmark
+scripts per task and prevents silent drift in fixed criteria such as InferenceX policy.
 
 Three parts of the work: **launching servers** (model + recipe, under a GPU/port
 restriction), **clients** (accuracy and throughput, by fixed criteria), and **the
 source/dependency stack** (swap sglang/aiter/triton revisions, clean caches, bisect).
 
-Where the how lives: worker reference (commands, plan and profile fields)
-`oaka/README.md`; invariants for changing the code `CLAUDE.md`; tests `TEST.md`.
+Commands and plan/profile fields belong in [oaka/README.md](oaka/README.md), implementation
+invariants in [DEVELOPMENT.md](DEVELOPMENT.md), and test procedures in [TEST.md](TEST.md).
 
 ### Decisions
 
 - **Plan → scripts, and the scripts are the product.**  `run` only compiles and execs
   `run_all.sh`; it never interprets the plan itself.  Why: what oaka ran and what a human
-  reruns must be the same thing, and a Work Directory must be rerunnable without oaka.
+  reruns must be the same thing, and a work directory must be rerunnable without oaka.
 - **Draft, edit, run.**  `draft` guesses (an agent with more context passes hints), the
   human or agent edits, `check` names every missing or wrong field.  Why: keep the agent's
   flexibility where it helps and the determinism where it matters.
@@ -166,13 +165,12 @@ Where the how lives: worker reference (commands, plan and profile fields)
   "InferenceX methodology" used 4x vs 10x prompts per concurrency and range ratios 0.8 vs
   1.0; templates an agent cannot edit end that drift.
 - **Every server starts on empty compile caches of its own** (Triton, XDG, the engine's),
-  unless the plan or profile points them elsewhere.  Why: InferenceX's client warms each
-  point with one repeated prompt, so the random-length requests still compile kernels while
-  measured; InferenceX keeps configs comparable by giving each job empty caches (its
-  runners' `TRITON_CACHE_DIR`/`XDG_CACHE_HOME`).  In ww42 (1016 update_bench) servers shared
-  one `SGLANG_CACHE_DIR`: TP1x2, run after TP1, reused its kernels and beat it by 26% at
-  8k/1k c4, which no TP1x2 can do.  Cold for all is the comparable state; warm is a choice
-  the plan makes visibly.
+  unless the plan or profile points them elsewhere. Why: InferenceX warms each point with
+  one repeated prompt, leaving random-length requests to compile kernels during measurement.
+  Its runners give each job empty `TRITON_CACHE_DIR`/`XDG_CACHE_HOME`. In ww42
+  (1016 update_bench), a shared `SGLANG_CACHE_DIR` let TP1x2 reuse the preceding TP1's kernels
+  and appear 26% faster at 8k/1k c4, invalidating the comparison. Cold caches are the common
+  baseline; warm caches must be an explicit plan choice.
 - **A fixed-seq point runs once by default, and its number is its first run** (`repeats` > 1
   keeps later runs in the results as raw data only; never an average or median).  Why (the
   user's norm, 10-23): run 1 is the window InferenceX publishes, one scored burst after its
@@ -188,49 +186,47 @@ Where the how lives: worker reference (commands, plan and profile fields)
   file, not part of the name.**  Recipes overlay one another (`extends`; `false` removes),
   and `profile save` writes a plan's tweaks as such an overlay.  Why: consolidating an
   experiment into a profile should be one command.
-- **A profile is a file; its variants live in it** (user, 12-01).  A recipe's layouts and their
-  customizations (`tp2`, shapes, trace, PD) are `[variant.<name>]` tables of the recipe's file,
-  served as `<recipe>:<name>`, composed with `from` and inherited by name through `extends`;
-  composed variants must not disagree on a key.  Why: one file per variant had grown to 99
-  gpt-oss files, each recipe's two-line delta copied into eight parallel files whose `extends`
-  chains ran past the recipe's own top level (a v3 1M file did not see v3's FP8 switches).  The
-  old `<recipe>-<variant>` names still resolve, so plans and briefs on the boxes keep working.
-- **Profiles are self-contained; provenance is prose, not a reference.**  `extends` is the
-  only reference a profile may make, and it resolves inside the library.  Evidence and
-  history are `#` comments in the file.  Why: the library is delivered to boxes without
-  the console's `ww*` directories; in ww41 an `origin = "/2026/ww41/..."` field pointed at
-  nothing on h21-17.  The field is now rejected.
+- **A profile is a file; its variants live in it** (user, 12-01). Layout, shape, trace and
+  PD customizations use `[variant.<name>]`, served as `<recipe>:<name>`, composed with
+  `from` and inherited by name through `extends`. Conflicting composed values require
+  explicit resolution in the composing variant. Why: separate variants grew to 99
+  gpt-oss files, copying a recipe's two-line delta into eight parallel files.
+  Inheritance bypassed recipe-level changes: a v3 1M profile
+  missed v3's FP8 switches. Legacy `<recipe>-<variant>` names still resolve for plans and
+  briefs already on the boxes.
+- **Profile inheritance stays inside the library; provenance is prose, not a dependency.**
+  `extends` resolves another library profile; evidence and history belong in `#`
+  comments. Why: boxes receive the library without the console's `ww*` directories.
+  In ww41 an `origin = "/2026/ww41/..."` field pointed at nothing on h21-17; that field
+  is now rejected.
 - **The oaka library is the single home of server recipes.**  The sglang-dev skill's
   `profiles/*.sh` were converted into it (ww41) and are retired from the skill; recipe
   changes go into the library only.  Why: two stores of the same recipes drift.
-- **A profile says what it is for as (GPU arch, ROCm version) targets, `*` allowed**, by
-  extending `arch` (a plain arch is the old meaning, any ROCm), and a plan whose profile
-  does not fit the container aborts at `check` and again in `server.sh`.  Why: a known
-  ROCm 10.0 issue fixed in 10.1 means two recipes for one model, and applying the wrong
-  one in a container from another image must fail, not run; extending `arch` keeps every
-  existing profile valid.  The ROCm version is read from `.info/version` (HIP reports its
-  own, e.g. 7.15 on ROCm 10.0).  `akao init` ends with the worker's `oaka doctor` report, which shows it.
-- **The plan owns the per-task restriction**: GPUs (hence `--tp` and `HIP_VISIBLE_DEVICES`),
-  port and model path; profiles may not set them.  Ports are random in 29900-30100 (never
-  30000) and locked once chosen.
+- **Profiles declare GPU/ROCm targets; checking and standalone scripts enforce them.**
+  `arch` accepts (GPU arch, ROCm version) pairs and `*`; legacy arch strings still mean
+  any ROCm version. Why: a ROCm 10.0 defect fixed in 10.1 can require different recipes
+  for the same model, so a mismatched image must fail before serving. `.info/version`
+  supplies ROCm's version: HIP reports its own (e.g. 7.15 on ROCm 10.0).
+- **Plans own task resources; oaka owns the corresponding flags and environment.**
+  Plans select GPUs, port and any model-path override. Profiles may supply model defaults
+  and pin TP, which the GPU allocation must satisfy; neither profile nor plan arguments
+  may bypass oaka's model/TP/port flags or visible-device variables. Ports are chosen in
+  29900-30100 (excluding 30000) and locked for reproducible recompilation.
 - **Ports are picked per plan, not claimed box-wide (ww43).**  The pick sees only the ports
   listening now, so workers sharing a box's network can pick the same one before either
   server starts; their briefs pin ports instead.  Why not a claim registry under `/<year>`:
   compile writes the lock last (a claim-then-lock race), stale claims cannot be told safely
   from live ones, and kept locks would exhaust the 200 ports.
-- **Servers are stopped by identity, never by a bare PID or group id (ww43).**  Each server's
-  bootstrap records its PID, start time, UID, session and group before any engine code runs
-  and execs the server only once the step has registered it; the step signals only that
-  recorded group, through pidfds: TERM to the leader, KILL after 60 s to its members still
-  alive, also when the leader died first, then up to 60 s for them to go.  A step that cannot
-  verify its servers are gone fails (exit 1, unless a gate already failed) and keeps their
-  compile caches for diagnosis.  Why: the GPT-OSS serving review rejected the generated
-  bare-PID / negative-PGID teardown, which blocked otherwise prepared E2E candidates: a PID or
-  group id is reused once its processes exit, so a late signal can reach someone else's, and a
-  leader that died first left its workers unowned.  An unverified survivor must stop the run,
-  or the next stack install or measurement runs beside it.  The 60 s after KILL: a GPU process
-  can sit in D state while the driver releases the device, and a good measurement must not
-  fail for that.
+- **Servers are stopped by identity, never by a bare PID or group ID (ww43).** The
+  bootstrap records PID, start time, UID, session and group before engine startup, then
+  waits for step registration. Teardown uses pidfds: TERM the leader; after 60 s, KILL
+  surviving owned members, even if the leader died first; allow another 60 s for exit.
+  Unverified cleanup fails the step (exit 1 unless a gate already failed) and retains
+  caches for diagnosis. Why: the GPT-OSS serving review exposed PID/PGID reuse and
+  unowned survivors in bare-PID/negative-PGID teardown. A late signal could reach someone
+  else's process; a survivor could overlap the next install or measurement. The post-KILL
+  allowance avoids rejecting good runs while a GPU process remains in D state during
+  device release.
 - **The stack is verified by where the module imports from and the tree's git HEAD**, not
   by `__version__` (setuptools_scm's string misleads across a fetch).  Every server script
   also prints `pip show` for the record.
@@ -238,39 +234,37 @@ Where the how lives: worker reference (commands, plan and profile fields)
   binary (x86_64, and aarch64 for the GB300 trays) is built into the repo's `oaka/bin` by its
   post-commit hook, and `akao init` ships the one for the worker's arch into its clone.  Why: worker images vary in glibc; akao already
   ships the repo to every worker.
-- **Environment checks are `doctor` subcommands**, not cargo tests.  Why: the same checks
-  must run where the tools run, and a worker has the binary but seldom a Rust toolchain
-  (its clone of the repo cannot run `cargo test`).
+- **Environment checks are `doctor` subcommands**, not cargo tests. Why: checks must
+  run wherever the deployed binary runs, even without a Rust toolchain. A worker
+  checkout alone is not enough to run `cargo test`.
 - **GSM8K through `sgl-eval`, never `sglang[test]`**, which pulls PyPI sglang over the
   image's.
 - **Servers measured under each other's load are a `lockstep` of fixed-seq clients**
   (2026-10-19), each run of each point started on all of them together.  Why: clients ran
   in plan order, so a TP1x2 layout measured one idle-neighbour server at a time; two
   workers then built it two different ways around oaka (a patch, a hand-copied step).
-- **GPU traces are a client kind, `trace`, with the capture practice as fixed policy**
-  (2026-10-19): a live probe of profiler V2's rules, then per point a warm run and flushed
-  profiled passes, armed from 50% to 85% of the measured requests done, until one clean
-  decode capture and 10 prefill steps exist.  oaka sets `SGLANG_PROFILE_V2=1` on a traced
-  server, as it sets `HIP_VISIBLE_DEVICES`.  Why: the practice (ww42 1014_prof_mi355,
-  3029-3032) was 500 lines of hand-copied driver per task, coupled to InferenceX's client
-  internals and to the profiler's rules, both of which drift; and a worker held to "the
-  profile as written" could not set the env.  The probe and `doctor`'s `trace` check turn
-  that drift into a stop instead of wrong traces.
+- **GPU traces are a client kind, `trace`, with fixed capture policy** (2026-10-19).
+  A live profiler-V2 probe checks assumptions; each point then gets a warm measurement
+  and cache-flushed profiled passes, armed at 50%-85% completion. The original target
+  was one clean decode capture and 10 prefill steps; plans can select step counts,
+  including decode-only capture. oaka owns `SGLANG_PROFILE_V2=1`, as it owns visible
+  devices. Why: the ww42 practice (1014_prof_mi355, 3029-3032) required 500 copied driver
+  lines per task, coupled to changing InferenceX internals and profiler rules; strict
+  adherence to a profile also prevented workers setting the required env. The probe
+  and `doctor` trace check turn incompatibility into an explicit stop.
   The warm run may be skipped only as an `off_spec` (`skip_warm = true`, 2026-11-30, pr53784
   0001): a 1M-token point's warm run took ~2 h of a hang hunt that needs only the captures; the
   results are named OFFSPEC because the point then has no number.
 
-- **Suites name a benchmark matrix; drafts expand it into ordinary plans** (ww44, 10-26).  The
-  user's "MI45x DPX standard full sweep" (TP1, TP1x2, TP2 on one physical GPU x 1k/1k, 8k/1k,
-  70k/300 x conc 4-64) is measured for many recipes and boxes, and was re-typed into plans by
-  hand, each time a little differently.  A suite (`suites/<name>.toml`) fixes it once; the
-  term was chosen over sweep (any ad-hoc parameter sweep), matrix and "hyper-profile" (a
-  profile is what is served, a suite what is measured).  `draft --suite` writes one plan per
-  layout rather than a new runner: each layout uses the GPUs differently, a plan is one set of
-  servers, and plans are already the unit oaka checks, compiles and reruns without oaka.  A
-  layout needing a different recipe (TP2's all-reduce, PD's `[pd]`) serves
-  `<profile><suffix>`, a library profile, instead of the suite patching the recipe: what is
-  served stays in profiles.
+- **Suites name a benchmark matrix; drafts expand it into ordinary plans** (ww44,
+  10-26). The user's "MI45x DPX standard full sweep" (TP1, TP1x2, TP2 on one physical GPU
+  x 1k/1k, 8k/1k, 70k/300 x conc 4-64) had drifted as agents retyped it for each recipe
+  and box. A suite fixes that matrix once. The name distinguishes it from an ad-hoc
+  sweep, a generic matrix, or a "hyper-profile": profiles define what is served; suites
+  define what is measured. Each layout becomes a plan because layouts use GPUs differently
+  and plans are already the checked, compiled, standalone rerun unit. Recipe differences
+  (TP2 all-reduce, PD) belong in profile variants, not suite patches; legacy profile
+  suffixes remain compatible.
 
 ### Decisions on the stack (milestone 2)
 
@@ -280,20 +274,19 @@ Where the how lives: worker reference (commands, plan and profile fields)
   a package (repo, recipe, module to verify, files the recipe edits, caches) and travels
   with the library like profiles.  Why: the recipe is the hard-won part (install_tree.sh's
   traps); the plan only says which tree and revision.
-- **`clean` is only what is safe to delete any time (caches); install mechanics live in the
-  recipe.**  SPEC's first sketch listed eggs and `easy-install.pth` lines under clean, but
-  purging an egg without rebuilding breaks the import, so the recipe purges them as part
-  of every rebuild.  Tree globs remove only what git ignores and holds no tracked file:
-  `git clean -X` with a glob pathspec also deleted an unrelated ignored `build/`.
-- **Recipes come from rocm.Dockerfile, one per GPU arch where it branches** (`install` may be
-  a table keyed by arch, picked by the plan's GPUs at compile time; no key, no recipe:
-  Triton has only gfx1250's, the one source build there).  Why: the Dockerfile's builds
-  differ per arch (AITER's flags, which Triton at all), and a wrong-arch recipe builds the
-  wrong thing silently; `stack.sh` also checks the image's `GPU_ARCH_LIST`.  The
-  differences from the Dockerfile are written into `stacks.toml`: AITER JIT-builds its kernels instead of prebuilding them (an
-  hour-scale build per swap would make bisect impractical; the kernels are the same), and
-  the image's patches to its pinned AITER are not applied (they target that commit).
-  Packages install in dependency order (Triton, AITER, SGLang).
+- **`clean` covers disposable caches; install mechanics belong in the recipe.** The
+  first design put eggs and `easy-install.pth` lines under clean, but removing an egg
+  without rebuilding breaks imports. Recipes therefore purge them during rebuilds.
+  Tree globs remove only ignored paths containing no tracked files: `git clean -X` with
+  a glob pathspec also deleted an unrelated ignored `build/`.
+- **Recipes follow rocm.Dockerfile's architecture-specific builds.** Compile selects
+  the plan GPUs' recipe; a missing arch key means unsupported (Triton's only source
+  recipe is gfx1250). `stack.sh` also checks `GPU_ARCH_LIST`. Why: AITER flags and Triton
+  sources differ by arch; the wrong recipe can silently build the wrong package.
+  `stacks.toml` records deliberate deviations: AITER JIT-builds the same kernels instead
+  of spending hours prebuilding on each bisect step, and image patches tied to one AITER
+  commit are not reapplied to arbitrary revisions. Install order follows dependencies:
+  Triton, AITER, SGLang.
 - **A package the image puts on PYTHONPATH gets the tree first on the servers'
   PYTHONPATH** (`pythonpath` in stacks.toml).  Why: `/etc/bash.bashrc` exports
   `/sgl-workspace/aiter`, which beats any install for everything started from a shell;
@@ -308,12 +301,12 @@ Where the how lives: worker reference (commands, plan and profile fields)
 - **A-B-A is a plan run once per revision** (`commits = [A, B, A]`, `clean = never`), and a
   failed step does not stop the run.  Why: a cache that survived the swap shows up only as
   A2 not returning to A1, and losing A2 because B failed its gate defeats the point.
-- **Bisect's verdict is the plan's gates** (gsm8k `min_score`, fixed-seq
-  `min_output_tok_s`); anything that is not a gate result is a skip, never a verdict.  Every
-  commit's numbers are recorded, not only the verdict (ww40: a bimodal column proves one
-  step regressed), and a commit whose numbers cannot be recorded stops the bisect.  The bad end is installed before bisecting (proves the recipe), and the
-  tree is reinstalled as it is after `git bisect reset`, so the editable Python and the
-  built kernels agree again.
+- **Bisect verdicts come only from the plan's gates** (gsm8k `min_score`, fixed-seq
+  `min_output_tok_s`); other failures are skips. Every commit's numbers are recorded,
+  not just its verdict (ww40: a bimodal column supports a single-step regression);
+  failure to record them stops the bisect. Installing the bad endpoint first proves
+  the recipe works. Reinstalling after `git bisect reset` realigns editable Python and
+  built kernels; interruption leaves that recovery to the caller.
 
 ### Decisions on artifact roots, engines and mirror (ww42)
 
@@ -324,39 +317,35 @@ Where the how lives: worker reference (commands, plan and profile fields)
   two candidate roots, and the derived ISO week did not even match the user's own week label
   (ww41 vs ww42 on 2026-10-09).  An existing container's root wins over a derived one; one
   from another year is refused (it mounts only its own `/<year>`).
-- **A named controller keeps its own record (ww48).**  `$AKAO_CONTROLLER=<name>` makes the
-  controller's root `/<year>/<week>/controller/<name>`; unnamed controllers keep the week's
-  shared root, and `$AKAO_ARTIFACT_ROOT` still overrides both.  Why: in ww48 two controllers
-  shared one root and took the same three-digit record numbers again and again (record
-  numbers 133, 150, 151, 160 and 161 in one night), even with "take the number right before
-  writing"; a per-controller directory under the week's root removes the race, keeps every
-  record beside the others for the user's journal, and lets a controller search all of them
-  (`controller/{,*/}`).  The name is one plain path component, not all digits (it would read
-  as a record number).
-- **An artifact root is sorted by kind (ww44).**  Task dirs hold what a person reads (`.md`,
-  `.sh`, `.py`, `.patch`, `.toml`, `.log`, `.err`, `.txt`, oaka's `.csv`/`.json` results and
-  `.trace.json.gz` GPU traces, which count as logs);
-  checkouts go to `<root>/repos/<repo>/<purpose>`, binaries to `<root>/bin/<name>/...`, anything else to
-  `<root>/misc/`.  Why: the roots are part of the user's journal (akao-amd/script-journal),
-  which keeps the task dirs; since agents did the work, clones, worktrees and built kernels in
-  task dirs made it hard to keep.  **Every checkout is `repos/<repo>/<purpose>`** (10-31; until
-  then "one checkout per repo, told apart by branch"): the repository's own name, then a short
-  mnemonic, a serial number when taken.  Why: one checkout cannot be at two revisions, and an
-  installed stack tree cannot move while it serves, so a worker needing the image's stock tree
-  kept three extra worktrees in `misc/` (fix_e21, 10-30) to get round the rule; a dir per
-  purpose under the repo's name is what the user did by hand (`/sgl-workspace/sglang/debug1`),
-  moved under the root.  `oaka draft --stack` follows it (`<root>/repos/<pkg>/<task>`; before
-  ww44 `/root/trees/<pkg>-<task>`): the root is per container, so the worktree collision that
-  moved trees out of `/<year>/nocopy` cannot recur there.
-- **Servers' compile caches go to `<root>/misc/`** (11-01; until then the step's `logs/cache_<name>/`), at the
-  plan dir's path, still emptied at every start and deleted after the step; `keep_caches = true` keeps them for a
-  later scan.  Why: built intermediates (a 650 MB code-object cache in one of mono_e21's brackets) sat in the task
-  dirs, the journal's tree, while servers ran, and stayed there when a step was killed; workers that needed them
-  afterwards (B4 scans) copied them out by hand while the server ran.  `misc/`, not `bin/`: `bin/` holds binaries
-  someone keeps or hands over; caches are disposable.
-- **Init decides about an existing container before it touches the host.**  Why: adopting
-  its root after the host step had already created directories for a root that would not be
-  used, and a mirror re-run must not deliver a brief for image B into a container of image A.
+- **A named controller keeps its own record (ww48).** Its root is
+  `/<year>/<week>/controller/<name>`; unnamed controllers retain the weekly shared root,
+  and `$AKAO_ARTIFACT_ROOT` overrides both. Why: two controllers repeatedly collided on
+  record numbers 133, 150, 151, 160 and 161 in one night, despite choosing numbers
+  immediately before writing. Per-controller directories remove that race while keeping
+  records together in the journal and searchable with `controller/{,*/}`. Names are plain
+  path components, not all digits, to distinguish them from record numbers.
+- **An artifact root is sorted by kind (ww44).** Task directories hold readable artifacts
+  (`.md`, `.sh`, `.py`, `.patch`, `.toml`, `.log`, `.err`, `.txt`, oaka `.csv`/`.json`
+  results, and `.trace.json.gz` GPU traces as logs); checkouts use
+  `<root>/repos/<repo>/<purpose>`, kept binaries use `<root>/bin/<name>/...`, and other
+  material uses `<root>/misc/`. Why: akao-amd/script-journal keeps task directories;
+  clones, worktrees and built kernels made those directories impractical to retain.
+  **Checkouts are per purpose, not one per repo** (10-31): one checkout cannot hold two
+  revisions or move while serving. The former branch-only rule forced three extra
+  worktrees into `misc/` (fix_e21, 10-30). The replacement follows the user's
+  `/sgl-workspace/sglang/debug1` pattern under the artifact root, with serials for name
+  collisions. `oaka draft --stack` uses `<root>/repos/<pkg>/<task>` (before ww44,
+  `/root/trees/<pkg>-<task>`). Per-container roots avoid the cross-worker collisions
+  previously seen under `/<year>/nocopy`.
+- **Servers' compile caches go to `<root>/misc/`** (11-01), mirroring the plan directory's
+  path; before that they used `logs/cache_<name>/`. Starts still empty them, and verified
+  teardown deletes them unless `keep_caches = true`. Why: caches polluted journal task
+  directories during runs and survived killed steps (650 MB in one mono_e21 bracket).
+  B4 scans also required manual copies from running servers. `misc/` fits disposable
+  intermediates; `bin/` is for binaries intentionally retained or handed over.
+- **Init validates an existing container before touching the host.** Why: adopting its
+  root later left unused host directories; rerunning a mirror must not deliver an image-B
+  brief into an image-A container.
 - **oaka serves with SGLang, vllm or ATOM; the profile says which (`engine`).**  Only the
   command, the spelling of oaka's model/tp/port flags and the readiness signal differ;
   overlays, targets, plans, clients and teardown stay engine-neutral.  Readiness for vllm and
@@ -384,14 +373,13 @@ Where the how lives: worker reference (commands, plan and profile fields)
   judgment, and a number oaka's client cannot measure the same way must be labelled, not
   silently compared with the dashboard.
 
-- **A mirror can start from the dashboard (`--dashboard`) rather than a revision.**  It reads
-  the dashboard's public API: the curve's latest run, the image that ran, the InferenceX commit
-  the run ran at (fetched from GitHub as a tarball, not from a clone) and the stored server logs.
-  Why: what a user wants reproduced is a point they saw, and its provenance is the dashboard's,
-  not a config at some revision: picking a `--rev` for a retired entry is guesswork, the run's
-  commit is often a PR branch's that no clone of main has, a config's image can differ from the
-  one that ran, and only the logs say what arguments the servers really got.  One run per mirror:
-  a curve shows each sequence's latest run, and one container runs one image.
+- **A mirror can start from the dashboard (`--dashboard`) rather than a revision.** The
+  public API supplies the curve's latest run, actual image, InferenceX commit and stored
+  server logs; GitHub supplies the commit as a tarball. Why: reproducing a visible point
+  requires its measured provenance. A retired entry's revision is otherwise guesswork,
+  PR commits may be absent from main clones, config images may differ from actual images,
+  and only logs establish the served arguments. One mirror represents one run: a curve
+  may combine sequences' latest runs, but one container has one image.
 
 ## Decisions on the repo as the control plane (ww42)
 
@@ -406,14 +394,13 @@ Where the how lives: worker reference (commands, plan and profile fields)
   are developers too (a bug found in a task is fixed where it is found), one clone per
   worker means no two edit the same checkout, the console's commits are often unpushed and
   boxes may have no network, and a fetch into `console/*` never moves a worker's own work.
-- **A worker's fix reaches the console as a patch in its task dir, applied by the
-  controller with `git am` -- or, when the worker's user asks, the worker pushes it to
-  `origin/main` itself.**  Why the patch is the default: review before delivery, the patch
-  stays with the task's artifacts, and it works on boxes with no network.  Why the push is
-  allowed (2026-10-16): a user working with a worker directly wanted its doc/profile changes
-  on GitHub without a controller round trip; workers already hold `GH_TOKEN` for fork pushes.
-  Guard rails: only on the user's request, rebase onto `origin/main` and fast-forward only,
-  no untested Rust (a worker image may lack `cargo`); the controller pulls instead of `git am`.
+- **A worker's default handoff is a patch in its task directory, reviewed and applied by
+  the controller with `git am`.** Why: review precedes delivery, the patch stays with task
+  evidence, and offline boxes can participate. Direct publication is also supported when
+  the user requests it (2026-10-16: doc/profile changes without a controller round trip;
+  workers already had `GH_TOKEN` for fork pushes). A direct-main handoff is rebased and
+  fast-forward-only, with no unbuilt or untested Rust; the controller then pulls instead
+  of applying the patch. An explicit PR request selects the PR workflow, not direct main.
 - **oaka's library is the repo's `oaka/` directory** (`profiles/`, `stacks.toml` tracked;
   `bin/` git-ignored, built by the hook).  Why: a saved profile is then a change in the
   saving worker's clone and travels like any fix (commit, patch, `git am`), with review and
@@ -430,14 +417,13 @@ Where the how lives: worker reference (commands, plan and profile fields)
   script setting its `SRA_TOKEN_FILE` path into each exact recipient container;
   an environment script is not itself a bearer token. Configs hold command/session
   placeholders, not credentials. Why: private paths need not be shared between
-  controller/worker containers, and a GitHub token typed
-  into a command once ended up in plain text in `.claude/settings.local.json`; `.claude/` is
-  now git-ignored.
+  controller/worker containers. A GitHub token once entered in a command was saved as
+  plain text in `.claude/settings.local.json`; `.claude/` is now git-ignored.
 
 ## Open designs
 
-- **Profiles saved on boxes before the library moved into the repo.**  They sit in those
-  boxes' old `/<year>/oaka/profiles`, which nothing ships back.  Bring each back with
-  `akao cp` and commit it before removing the old directory; an `akao lib pull <nick>` that
-  lists the box's profiles missing from the repo (with their `extends` closure) is worth
-  writing only if there turn out to be many.
+- **Recover profiles saved before the library moved into the repo.** Old
+  `/<year>/oaka/profiles` directories are not shipped back automatically. Recovery must
+  retain those recipes in the repo before removing old copies. A proposed
+  `akao lib pull <nick>` would identify missing profiles and their `extends` closure;
+  it is worth implementing only if manual recovery proves substantial.

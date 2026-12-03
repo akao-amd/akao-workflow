@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # {{ marker }}
-# One measurement with whatever stack is installed: start every server, wait until each
-# is ready (a PD server's router after its prefill and decode servers), run the clients in plan order (a lockstep's together, where its first is), then
-# stop the servers (also on failure or Ctrl-C).  Each part is its own script and can be run by hand instead.
+# One measurement on the installed stack: start servers and wait for readiness (PD
+# routers after their prefill/decode servers), then run clients in plan order. A lockstep
+# runs together at its first client's position. Stop servers on success, failure or Ctrl-C.
+# Each component is a standalone script that can also be run by hand.
 #   bash {{ self_path }} [<label>]     # logs/<label>/ and results/<label>/ (emptied first);
 #                                      # no label: logs/ and results/, overwriting same-named points
 # Exits 0, 3 when a client's gate failed (score or throughput below its minimum), 1 for
@@ -83,15 +84,14 @@ stop_servers() {
     say "compile caches kept (keep_caches): $CACHES/cache_*"
     rm -rf "$SERVER_STATE_DIR"
 {% else %}
-    # The servers' compile caches (up to a GB each) are of no use once they are gone.
+    # Disposable compile caches can be removed once server cleanup is verified.
     rm -rf "$CACHES"/cache_* "$SERVER_STATE_DIR"
 {% endif %}
 }
 CLIENT_PIDS=()
 PROBE_PID=
 stop_clients() {
-    # A readiness probe still waiting on a router (started with SIGINT ignored, as background
-    # jobs of a script are).
+    # Stop any pending router probe: non-interactive background jobs inherit ignored SIGINT.
     [ -n "$PROBE_PID" ] && kill -KILL "$PROBE_PID" 2>/dev/null && wait "$PROBE_PID" 2>/dev/null
     PROBE_PID=
     for pid in "${CLIENT_PIDS[@]}"; do kill -TERM -- "-$pid" 2>/dev/null; done
@@ -186,7 +186,7 @@ died() {
     tail -30 "$log"
 }
 
-# any_died: some server started so far died (said by `died`).
+# any_died: report whether any server started so far has died.
 any_died() {
     local name
     for name in "${!PID_OF[@]}"; do
@@ -195,9 +195,9 @@ any_died() {
     return 1
 }
 
-# wait_ready <name> log | health <port> | generate <port>: ready by its log line, by GET
-# /health on the port, or by a generation through it, and every server started so far still
-# alive (a router can answer through some of its servers while another one is gone).
+# wait_ready <name> log | health <port> | generate <port>: require the chosen readiness
+# signal and every started server still alive. A router may answer through one server
+# even after another has died.
 wait_ready() {
     local name=$1 how=$2 port=${3:-} deadline=$(( $(date +%s) + READY_TIMEOUT_S )) via
     while true; do

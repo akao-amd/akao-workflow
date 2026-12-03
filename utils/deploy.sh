@@ -45,8 +45,8 @@ done
 [ "$APPLY" = 1 ] || say "# dry run: nothing is changed; rerun with --yes"
 
 # ---- 1. the array and its mount ---------------------------------------------------------
-# An array made earlier but not mounted (d21-15, d21-18 after a reinstall, 12-01: the disks are md
-# members, so none is "unused") is mounted as it is: never recreated, never reformatted.
+# Reuse an unmounted XFS array without recreating or reformatting it. After reinstalls
+# (d21-15, d21-18, 12-01), its md-member disks correctly fail the "unused disk" checks.
 existing=()
 for b in /sys/block/md*; do
   [ -e "$b" ] || continue
@@ -121,16 +121,17 @@ run chmod 0775 "$MNT/models"
 
 # ---- 3. docker and containerd roots --------------------------------------------------------
 want_docker=$MNT/docker want_ctrd=$MNT/containerd
-# A stopped daemon makes `docker info` print an empty line before it fails: "?" replaces the output, not
-# follows it, or the guard below never fires and the script dies silently at `docker ps` (pipefail; d21-15, 12-01).
+# On failure, replace docker info's output with "?" rather than appending it: a leading
+# newline hid that sentinel and let docker ps fail silently under pipefail (d21-15, 12-01).
 cur_docker=$(docker info --format '{{.DockerRootDir}}' 2>/dev/null) || cur_docker=
 [ -n "$cur_docker" ] || cur_docker="?"
 ctrd_conf=/etc/containerd/config.toml
 cur_ctrd=$(sed -n 's/^root *= *"\(.*\)"/\1/p' "$ctrd_conf" 2>/dev/null | head -1)
 cur_ctrd=${cur_ctrd:-/var/lib/containerd}
 say "# docker root: $cur_docker   containerd root: $cur_ctrd"
-# A stopped daemon answers neither question: its root is unknown and `docker ps -a` lists nothing, so existing
-# containers would be hidden unasked (d21-03, 11-30: docker inactive, one container under /var/lib/docker).
+# An unreachable daemon leaves both its root and container inventory unknown, not empty.
+# Treating that as no containers would hide existing ones (d21-03, 11-30: docker inactive,
+# one container under /var/lib/docker).
 [ "$cur_docker" != "?" ] || die "docker daemon not reachable (docker info failed): its root and containers are unknown; start docker (systemctl start docker, the box owner's call) and rerun"
 
 if [ "$cur_docker" != "$want_docker" ] || [ "$cur_ctrd" != "$want_ctrd" ]; then

@@ -61,9 +61,9 @@ arch = []
 [variant.trace.args]
 enable-mixed-chunk = false
 
-# gpt-oss-120b/perf1101 at TP2: both partitions of one physical MI45x GPU in DPX mode.  Extends
-# base1028-tp2 (RCCL all-reduce; read its comments) and repeats perf1101.toml's three env lines, so a
-# TP2-only change in base1028-tp2 is inherited here.  Trees and the rest of the evidence: perf1101.toml.
+# gpt-oss-120b/perf1101 at TP2: both partitions of one physical MI45x GPU in DPX mode.
+# Inherits base1028's TP2 variant (RCCL all-reduce) and this file's three top-level env settings.
+# Trees and shared evidence are documented above.
 # GSM8K strict 1319, thinking, after a fixed-seq load, on the perf1101-final trees: 0.9629 and 0.9598
 # on a second fresh server (gates_tp2).  An earlier 0.9515 on the first server was noise
 # (0.9515 / 0.9629 / 0.9598; base1028-tp2 the same day was 0.9553-0.9636).

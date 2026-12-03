@@ -1,4 +1,5 @@
-# Stack base1130_v3 (12-01): base1130_v2 (base1130_v1 + paired MoE up tiles) + FP8 qkv/o_proj, the d21-03 consolidation (controller ww49/main 041_dev32k):
+# Stack base1130_v3 (12-01): base1130_v1 + paired MoE up tiles (base1130_v2) + FP8 qkv/o_proj.
+# Consolidated on d21-03 (controller ww49/main 041_dev32k):
 # AITER = branch base1130_v3 of akao-amd/aiter (73bb7938d = base1130_v1 d108754ada + 3ee19398 up rows + d4272b23b/73bb7938d FP8 GEMM);
 # SGLang = branch base1130_v3 of akao-amd/sglang (fa3e1dda = base1130_v1 946c1c6ac5 + the opt-in
 # gpt-oss dense FP8 chain 96977265, 58d38d9f, fa3e1dda); Triton = branch base1128 of akao-amd/triton (d436c49e2f).
@@ -43,9 +44,7 @@ description = "gpt-oss-120b base1130_v3-tp2-32k : base1130_v1-tp2-32k + paired M
 from = ["tp2", "128k"]
 description = "gpt-oss-120b base1130_v3-tp2-128k : base1130_v1-tp2-128k + paired MoE up tiles + FP8 qkv/o_proj"
 
-#   SGLANG_32K_DENSE_FP8, SGLANG_32K_DENSE_FP8_O_PROJ: OFF at 1M (user 12-01): same-session v1/v3 A/B (worker 0006) gave
-#   TP1x2 1M +2.0 % slower with FP8, TP2 1M -0.52 % (inside the spread); the up-tile switch is inactive at c8/c3, so 1M
-#   runs base1130_v1's code paths on the v3 trees.
+# FP8 remains off through composition with [variant.1m]; its measurements and rationale are above.
 [variant.tp2-1m]
 from = ["tp2", "1m"]
 description = "gpt-oss-120b base1130_v3-tp2-1m : base1130_v1-tp2-1m + paired MoE up tiles (FP8 off at 1M)"

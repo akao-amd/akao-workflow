@@ -1,8 +1,15 @@
 # Testing
 
-Three layers, cheapest first.  Layer 1 is required for every change; add layer 2 when a
-change touches `oaka/templates/` or how scripts run, layer 3 when it touches what a machine
-must provide (paths, env vars, tools) or after setting one up.
+Use three validation layers, in increasing cost:
+- **Layer 1 is required for every change**, including documentation changes.
+- Add layer 2 for changes to `oaka/templates/` or script execution.
+- Add layer 3 for changes to machine prerequisites (paths, environment variables,
+  tools), and after machine setup.
+
+Run the commands below from the repository root unless stated otherwise.
+[DEVELOPMENT.md](DEVELOPMENT.md#build--test) covers build setup and implementation
+invariants. Runtime estimates are approximate; recorded GPU throughput and
+installation times are historical references, not current validation results.
 
 ## 1. Hermetic: `cargo test` (~30 s, no GPU, no network)
 
@@ -10,105 +17,136 @@ must provide (paths, env vars, tools) or after setting one up.
 cargo fmt && cargo clippy --all-targets -- -D warnings && cargo test
 ```
 
-For the standalone Python 3.10+ callback client, also run from the repo root:
+For the standalone Python 3.10+ callback client, also run:
 
 ```bash
 python3 -B -m unittest discover -s tests -p test_local_agent.py -v
 ```
 
-Keep `tests/test_local_agent.py` hermetic (loopback stand-ins, no live bridge or
-credentials). Cover JSON/multipart asks, repeated files/pull hints, origin metadata,
-`SRA_TOKEN`/`SRA_TOKEN_FILE`, CLI/MCP no-wait submission and job lookup, terminal
-`ok`/`fail`, and pending/timeouts not reported as success. The distributed
-`utils/local_agent.py` must work without the sibling bridge or third-party packages.
-The canonical source is `nocopy/cursor_with_remote_agent/scripts/local_agent.py`;
-check the two copies stay identical when updating it.
+### Standalone callback client
 
-- Unit tests sit in each module: profile overlays, `extends` and variants (composition, conflicts, old names), plan validation messages,
-  compile output (`bash -n` on every script), draft, akao's TSV/config/argv builders.
-- `oaka/tests/run_all.rs` runs the real `oaka` binary and the bash it compiles against
-  stand-ins for sglang (PYTHONPATH), InferenceX (`OAKA_INFX`) and sgl-eval (PATH); GPUs are
-  faked with `OAKA_GPUS`.  It covers a two-server plan, a server crashing at startup, a
-  failed GSM8K gate, double Ctrl-C during startup, and no process outliving any of them.
-  `oaka/tests/server_teardown.rs` checks the generated stdlib ownership helper against real
-  CPU-only process groups and pidfds: leader-only TERM, the full 60-second grace with a
-  synthetic clock, survivors of KILL named after the whole 120-second ceiling, dead
-  leader/live child, a wrong-start decoy, identity revalidation, unknown state, unavailable
-  pidfds, a dead parent before bootstrap, a missing startup acknowledgement, cancellation
-  before server exec, and a server started with SIGPIPE/SIGXFSZ at their defaults.  The
-  compiled step retains caches and fails an otherwise successful run when ownership is
-  unknown, while preserving an existing gate-failure exit code; a bootstrap that never
-  registered (no pidfds, or an identity that comes too late) is reaped and reported as never
-  started, with no server code run and no process left, and one that cannot be reaped fails
-  closed.
-  vllm (`bin/vllm`) and ATOM (`atom.entrypoints.openai_server` on PYTHONPATH) stand-ins answer
-  `GET /health` with 503 until `FAKE_READY_DELAY`, then 200: their servers' flags, readiness,
-  a crash at startup, and `doctor`'s engine lines; the artifact root's `doctor` line and
-  `check` warnings run with `AKAO_ARTIFACT_ROOT` set per case (removed from the sandbox
-  otherwise).  A stand-in `sglang_router.launch_router` (PYTHONPATH) answers `POST /generate`
-  with 503 until `FAKE_ROUTER_DELAY` has passed and its servers listen: a PD profile's servers,
-  their flags and GPUs, the router started after them, a prefill crash before it starts.
-  A lockstep of two servers (one slowed per port) starts every run of every point on both,
-  stops the other client when one fails, writes the slowest server's `summary.csv`, and
-  Ctrl-C stops its clients with the servers.  For `trace` clients the stand-in sglang
-  simulates a scheduler and profiler V2's by-stage captures: captures armed only within
-  50-85% of the measured burst, one trace per TP rank, a point left incomplete after every
-  pass (exit 3), and a profiler breaking the practice's rules stopped at the probe.
-  The stand-ins are short Python strings at the top of that file; extend them there.
-- The stack cases use a stand-in package `fakepkg` in a scratch git repo (one commit per
-  `SPEED`, which the fake InferenceX reports as tok/s; a `BROKEN` file makes its recipe
-  fail): install + verify + clean + dirty-tree refusal, a failing recipe and a running
-  server stopping `stack.sh`, A-B-A's `compare.csv`, and a bisect that skips a broken
-  commit and finds the planted regression.  They fail if a real sglang server runs in the
-  same container (`stack.sh` refuses then, by design).
-- `init.rs`'s `the_repo_reaches_a_worker_without_touching_its_work` runs the clone/fetch
-  script against real git repos: first clone, fast-forward, a worker's own commit kept (and
-  rebased), uncommitted changes and another branch left alone.
-- `akao/tests/mirror.rs` runs `akao mirror --dry-run` against a scratch InferenceX repo with
-  stand-in ssh (`AKAO_SSH`; `FAKE_GFX` is the box's KFD) and docker (`FAKE_EXISTING` is a
-  container that already exists): the commands a bring-up would run, and the refusals
-  (another GPU arch, another image) before any host command.  Its `--dashboard` cases put a
-  stand-in `curl` first on PATH that answers the dashboard's API from canned JSON and a commit's
-  tarball (mid-2026 `.github/configs` layout), with the InferenceX clone removed: the brief's
-  measured points and server arguments, the image of the run, and the refusals (an unknown run,
-  a run without a commit, several matching curves).  `mirror.rs`'s unit tests cover
-  both InferenceX layouts (configs at the root; under `inferencex-e2e/` with
-  `configs/deprecated/`), the launcher's script lookup and the brief.  It also covers init
-  itself: `--image` and an existing container's image, and an NVIDIA box run with `--gpus all`.
-- The other `akao/tests/` files run akao against stand-ins (ssh through `AKAO_SSH` running the
-  remote script here, docker and tmux on PATH), never a real box:
-  - `init_refresh.rs`: init without `--image` adopts an existing worker's image and pinned or
-    legacy root; missing images, conflicting requests and a replaced container fail before any
-    change; an unreadable docker is never taken for an absent worker. `--keep-infx` selects
-    verification rather than synchronization; `init.rs`'s real-git test checks missing/non-git
-    checkout refusals and preservation of HEAD, origin/main, branches and local edits.
-  - `init_daemon.rs`: a failed docker connection keeps its error; only a definitely stopped
-    daemon adds the hint, and nothing is started.
-  - `ssh.rs`: the `Runner`'s ssh defaults (timeouts, `-F` when the config exists, no
-    BatchMode), `AKAO_SSH` replacing them, and the defaults winning over a host's config.
-  - `cp.rs` (two scratch boxes) and `cp_local.rs` (real tar, `/<year>` remapped): `nick:` and
-    `:` keep the source's path and merge without deleting, explicit destinations as given,
-    root-only artifacts read through escalation, and the refusals.
-  - `task.rs`: the worker's root and next number, the exact brief, bad inputs and exhausted
-    numbering, concurrent tasks never sharing a dir, dry runs and failures changing nothing.
-  - `open.rs`: the window's command and quoting in the right tmux session, `--continue` /
-    `--resume`, and the refusals (a duplicate window, a missing session, worker or directory).
-  - `rm.rs`: running, stopped, paused and dead containers and `--rm` races, by id; `--home`
-    only after a successful mount census; dry runs and failures keeping data.
-  - `doctor.rs`: below, layer 3.
-  - `hbm_stream.rs`: the host-only HBM utility's Python report tests, without RVS or
-    ROCm. Covers selected DPX partitions, physical sensor ownership, loaded power and
-    clock samples, missing telemetry, failed/incomplete runs, GPU index mapping, and
-    refusal before benchmarking when the output directory or GPU probe fails.
-- A profile for another ROCm version: `oaka check` aborts, and scripts compiled for 10.1
-  refuse to start servers when rerun by hand with `OAKA_ROCM=10.0.0`.  The sandbox pins
-  `OAKA_ROCM` and removes `GPU_ARCH_LIST`, so the host's ROCm does not leak in.
+Keep `tests/test_local_agent.py` hermetic: loopback stand-ins, no live bridge or
+credentials. Cover JSON/multipart requests, repeated files and pull hints,
+origin metadata, `SRA_TOKEN`/`SRA_TOKEN_FILE`, CLI/MCP no-wait submission and job
+lookup, terminal `ok`/`fail`, and pending/timeouts never treated as success.
+The distributed `utils/local_agent.py` must work without the sibling bridge or
+third-party packages. Its canonical source is
+`nocopy/cursor_with_remote_agent/scripts/local_agent.py`; keep both copies
+identical when updating it. Behavioral expectations follow the
+[shared callback contract](CLAUDE.md#local-and-remote-agents).
+
+### Rust unit tests
+
+Module tests cover profile overlays, `extends`, variants (composition, conflicts
+and legacy names), plan validation messages, compile output (`bash -n` on every
+script), draft generation, and akao's TSV, config and argument-vector builders.
+
+### Generated-script integration tests
+
+`oaka/tests/run_all.rs` executes the real oaka binary and generated Bash against
+stand-ins for SGLang (PYTHONPATH), InferenceX (`OAKA_INFX`) and sgl-eval (PATH).
+`OAKA_GPUS` supplies synthetic GPU architecture data. Extend the short Python
+stand-ins at the top of that test file for runtime changes.
+
+Coverage includes:
+- Two-server plans, startup crashes, failed GSM8K gates and double Ctrl-C during
+  startup, with no surviving processes.
+- vllm (`bin/vllm`) and ATOM (`atom.entrypoints.openai_server` on PYTHONPATH):
+  flags, readiness, startup crashes and doctor engine checks. Their
+  `GET /health` returns 503 until `FAKE_READY_DELAY`, then 200.
+- Artifact-root doctor output and `check` warnings, setting `AKAO_ARTIFACT_ROOT`
+  only for relevant cases and removing it from the sandbox otherwise.
+- PD server flags and GPU assignments, router startup after servers, and a
+  prefill crash before router startup. The `sglang_router.launch_router`
+  stand-in returns 503 from `POST /generate` until `FAKE_ROUTER_DELAY` elapses
+  and its servers are listening.
+- Two-server lockstep with one server slowed by port: synchronize every repeat
+  of every point, stop the other client after a failure, write the slowest
+  server's `summary.csv`, and stop clients with servers on Ctrl-C.
+- Trace clients using a simulated SGLang scheduler and profiler V2:
+  arm only during 50–85% of the measured burst, emit one trace per TP rank,
+  return exit 3 for a point incomplete after all passes, and stop at the
+  probe if profiler behavior violates capture policy.
+- Stack operations using `fakepkg` in a temporary git repo. Each commit sets
+  `SPEED`, which fake InferenceX reports as tok/s; `BROKEN` forces recipe
+  failure. Test install, verification, cleaning, dirty-tree rejection,
+  recipe failure, running-server rejection, A-B-A `compare.csv`, and a bisect
+  that skips a broken commit and identifies the planted regression.
+  These tests fail by design if a real SGLang server runs in the same container:
+  `stack.sh` refuses to replace its stack.
+- ROCm compatibility: `oaka check` rejects an incompatible profile, and scripts
+  compiled for 10.1 refuse server startup with `OAKA_ROCM=10.0.0`. Pin
+  `OAKA_ROCM` and remove `GPU_ARCH_LIST` in the sandbox to isolate host settings.
+
+### Server ownership and teardown
+
+`oaka/tests/server_teardown.rs` tests the generated stdlib helper with real
+CPU-only process groups and pidfds: leader-only TERM, the full 60-second grace
+using a synthetic clock, survivors named after the 120-second ceiling, a dead
+leader with a live child, a wrong-start-time decoy, identity revalidation,
+unknown state, unavailable pidfds, a parent dying before bootstrap, missing
+startup acknowledgement, cancellation before server exec, and default
+SIGPIPE/SIGXFSZ in the executed server.
+
+Generated-step tests also verify that unknown ownership retains caches and
+fails an otherwise successful run while preserving an existing gate-failure
+exit code. An unregistered bootstrap (unavailable pidfds or late identity)
+must be reaped and reported as never started, without executing server code
+or leaving processes. Failure to reap must fail cleanup.
+
+### akao integration tests
+
+These tests never contact a real remote host. SSH runs stand-in remote scripts
+locally through `AKAO_SSH`; Docker and tmux stand-ins are placed on PATH.
+
+- `akao/src/init.rs`'s
+  `the_repo_reaches_a_worker_without_touching_its_work` uses real git repos:
+  initial clone, fast-forward, preservation of a worker's own commit followed
+  by an explicit rebase, and no changes to uncommitted work or other branches.
+- `akao/tests/mirror.rs` runs `akao mirror --dry-run` with a temporary
+  InferenceX repo, stand-in SSH (`FAKE_GFX` supplies host KFD architecture) and Docker (`FAKE_EXISTING`
+  supplies an existing container). Dry-run cases check initialization commands
+  and architecture/image rejection before host mutation. `--dashboard` cases
+  remove the clone and use a PATH `curl` stand-in for canned API JSON and a
+  commit tarball with the mid-2026 `.github/configs` layout. Check brief points,
+  server arguments, run image, and rejection of unknown runs, missing commits
+  or ambiguous curves. `mirror.rs` unit tests cover root-level configs,
+  `inferencex-e2e/` configs with `configs/deprecated/`, launcher script lookup
+  and brief generation. Init cases cover `--image`, existing-container image
+  adoption, and NVIDIA `--gpus all`.
+- `init_refresh.rs`: adopt an existing image and pinned or legacy root when
+  `--image` is omitted; reject missing images, conflicts or replaced containers
+  before mutation. Never interpret unreadable Docker state as an absent worker.
+  `--keep-infx` selects verification, not synchronization. Real-git tests in
+  `init.rs` reject missing/non-git checkouts and preserve HEAD, origin/main,
+  branches and local edits.
+- `init_daemon.rs`: preserve Docker connection errors, add a start hint only
+  for a definitely stopped daemon, and never start it.
+- `ssh.rs`: `Runner` timeouts, conditional `-F`, no BatchMode, complete
+  `AKAO_SSH` override, and defaults taking precedence over per-host config.
+- `cp.rs` (two temporary hosts) and `cp_local.rs` (real tar with remapped
+  `/<year>`): source-path preservation for `nick:`/`:`, merge without deletion,
+  literal explicit destinations, escalation for root-only artifacts and rejection cases.
+- `task.rs`: artifact root, next number, exact brief content, invalid inputs,
+  exhausted numbering, concurrent tasks receiving distinct directories,
+  and no changes on dry runs or failure.
+- `open.rs`: command quoting, tmux session selection, `--continue`/`--resume`,
+  and rejection of duplicate windows or missing sessions, workers or directories.
+- `rm.rs`: running, stopped, paused and dead containers; ID-based removal;
+  `--rm` races; `--home` only after a successful mount census; data preserved
+  on dry runs and failures.
+- `doctor.rs`: stand-in coverage for [environment checks](#3-environment-akao-doctor-oaka-doctor-seconds-read-only).
+- `hbm_stream.rs`: host-only HBM utility Python reports without RVS or ROCm.
+  Cover selected DPX partitions, physical sensor ownership, loaded power/clock
+  samples, missing telemetry, failed/incomplete runs, GPU index mapping, and
+  refusal before benchmarking if the output directory or GPU probe fails.
 
 ## 2. Real GPU smoke (~2 min)
 
-Needs a ROCm GPU, sglang, `/<year>/nocopy/InferenceX` (akao init clones it) and the
-gpt-oss-20b weights.  **Never download weights without asking the user**; on boxes they are
-`/model/gpt-oss-20b-bf16`, on the console `/2026/nocopy/gpt-oss-20b-bf16`.
+Requires a ROCm GPU, SGLang, `/<year>/nocopy/InferenceX` (cloned by akao init)
+and gpt-oss-20b weights. **Never download weights without asking the user.**
+The documented weight paths are `/model/gpt-oss-20b-bf16` in workers and
+`/2026/nocopy/gpt-oss-20b-bf16` on the controller console.
 
 ```bash
 cargo build -p oaka && O=$PWD/target/debug/oaka && S=$(mktemp -d /tmp/oaka-smoke-XXXX) && cd $S
@@ -120,50 +158,79 @@ pgrep -af sglang.launch_server || echo "no leftovers"
 cd / && rm -rf $S
 ```
 
-Pass: exit 0, one result row (~680 out tok/s on one MI355X), "no leftovers".  Pick an idle
-GPU (`amd-smi metric --usage`) instead of 0 if needed.
+Pass criteria: exit 0, one result row and "no leftovers". A historical MI355X
+reference was about 680 output tok/s; the original run date is not recorded here.
+Select an idle GPU with `amd-smi metric --usage` rather than assuming GPU 0 is free.
 
-**The stack**, for changes to `stack.sh`, `install.sh` or the library's `stacks.toml`.  It
-replaces sglang in the venv, so never on a container anyone uses: a throwaway one from a
-local `rocm/sgl-dev` image, with `/<year>` mounted read-only and the static `oaka` and a copy
-of the library `docker cp`'d in (`OAKA_LIB`).  In it, the smoke plan above plus
-`oaka draft ... --stack sglang`, `tree = "/m2/sglang-tree"`, `commit = "<the image's HEAD>"`,
-then `commits = ["<HEAD>", "<HEAD~1>", "<HEAD>"]`.  Pass (ww42, MI355X): the first install
-~70 s (AOT + cold cargo), later ones ~8 s, `sglang ok: ... imports from the tree`, 666-740 out
-tok/s; A-B-A A2/A1 ~1.0; `git -C <tree> status --untracked-files=no` clean; `docker rm -f` afterwards.
-Run oaka from `bash -i` there, so `/etc/bash.bashrc` puts the image's AITER on PYTHONPATH as
-in a real worker.  `--stack aiter` (tree at the image's AITER commit): install ~30 s, first
-server start ~4.5 min (kernels JIT-build into the tree), ~657 tok/s.  `--stack triton` has a
-recipe only for gfx1250; on gfx950 (after cloning triton-lang/triton into
-/sgl-workspace/triton-custom and keying the recipe "gfx950 gfx1250"): ~4 min build, ~626 tok/s.
+### Stack smoke
+
+Run this for changes to `oaka/templates/stack.sh.j2`,
+`oaka/templates/install.sh.j2` or the library's `stacks.toml`.
+It replaces packages in the container's venv, so use a disposable
+container from a local `rocm/sgl-dev` image, never one anyone is using.
+Mount `/<year>` read-only; use `docker cp` to install the static oaka and a
+library copy selected by `OAKA_LIB`. Run oaka from `bash -i` so
+`/etc/bash.bashrc` exposes the image's AITER on PYTHONPATH, as in a real worker.
+
+Use the smoke plan above with `oaka draft ... --stack sglang`,
+`tree = "/m2/sglang-tree"` and `commit = "<the image's HEAD>"`.
+Then replace `commit` with `commits = ["<HEAD>", "<HEAD~1>", "<HEAD>"]`.
+Check `sglang ok: ... imports from the tree`, A-B-A A2/A1 near 1.0, and a clean
+`git -C <tree> status --untracked-files=no`. Remove the disposable container
+with `docker rm -f` afterward.
+
+Historical results on MI355X in 2026-ww42:
+- SGLang: first install about 70 s (AOT plus cold cargo), subsequent installs
+  about 8 s, throughput 666–740 output tok/s and A2/A1 about 1.0.
+- AITER (`--stack aiter`, tree at the image's AITER commit): about 30 s to
+  install, 4.5 min for first server startup while kernels JIT-built into the
+  tree, and about 657 tok/s.
+- Triton (`--stack triton`): the supported library recipe is gfx1250-only.
+  The historical gfx950 trial cloned triton-lang/triton into `/sgl-workspace/triton-custom` and
+  manually keyed a recipe `"gfx950 gfx1250"`; it built in about 4 min and
+  produced about 626 tok/s. This records that trial, not a shipped gfx950 recipe.
 
 ## 3. Environment: `akao doctor`, `oaka doctor` (seconds, read-only)
 
-Prerequisites of a real machine, checked where the tools run (workers have the `oaka`
-binary and a clone of the repo, but seldom a Rust toolchain, so these are subcommands, not
-cargo tests).  Each prints
-`ok`/`warn`/`FAIL` with the fix and exits 1 on any FAIL.
+Doctor checks run on the machine where each tool is used. They use deployed
+binaries, do not require a Rust toolchain, and do not replace layer 1.
+Each reports `ok`/`warn`/`FAIL` with a remedy and exits 1 if any check fails.
 
-- `akao doctor` (console): the config root (`AKAO_CONFIG_ROOT`, else `$AKAO_REPO_ROOT/.state`),
-  `hosts.tsv`, the credentials (`.ssh/config`, a private key beside it, every `IdentityFile`
-  it names), the `ssh` first on PATH honours `<config root>/.ssh/config` (compared with
-  `ssh -F <config> -G` for every host, so docker contexts get the same config; a host entry
-  with a RemoteCommand fails unless that `ssh` turns it off for calls with a command; warn
-  when it or the home template's copy differs from `utils/ssh`), home template, deploy sources incl. a runnable `oaka/bin/oaka`, docker CLI, the repo checkout
-  init ships (`$AKAO_REPO_ROOT`: FAIL if missing, warn if dirty); for a controller (warn
-  only): its artifact
-  root, `tmux`, `claude`, `curl` (`mirror --dashboard`), the InferenceX clone mirror reads.
-- `oaka doctor` (worker; `akao init` runs it as its last step): library profiles and
-  `stacks.toml` resolve, `pidfd` (python3 and the kernel have the pidfds step.sh owns its
-  servers through; FAIL without), GPUs visible (AMD from the KFD topology, NVIDIA from `nvidia-smi`),
-  the plan-GPU (HIP) to amd-smi numbering where they differ, ROCm version (none needed on
-  NVIDIA), InferenceX checked out and importable, `trace`: whether InferenceX's client still
-  has what trace clients wrap, the serving engines python finds (SGLang, vllm, ATOM; FAIL only
-  when none), `pd router` (`sglang_router`) and `pd mooncake` (warn when a PD profile for this
-  machine needs one that is missing), the artifact root, the worker's clone of the repo
-  (`$AKAO_REPO_ROOT`, warn only), `sgl-eval` and `oaka` on PATH (warn only), `cargo` on PATH or
-  in `~/.cargo/bin` when a `stacks.toml` recipe uses it (warn only).
+### Controller console: `akao doctor`
 
-Run them after `akao init`, and first when a run fails for environmental reasons.
-`cargo test` proves each doctor catches what it claims (`akao/tests/doctor.rs`,
-`oaka/tests/run_all.rs`).  A new prerequisite (env var, path, tool) gets a doctor check.
+Checks include:
+- Config root (`AKAO_CONFIG_ROOT`, otherwise `$AKAO_REPO_ROOT/.state`),
+  `hosts.tsv`, home template, deployment sources including runnable
+  `oaka/bin/oaka`, and Docker CLI.
+- SSH configuration and keys: `.ssh/config`, a private key beside it, and
+  every referenced `IdentityFile`.
+- The first `ssh` on PATH uses `<config root>/.ssh/config`, verified against
+  `ssh -F <config> -G` for every host so Docker contexts use matching settings.
+  A `RemoteCommand` entry fails unless that SSH wrapper disables it for command
+  calls. Warn if the console or home-template wrapper differs from `utils/ssh`.
+- Checkout shipped by init (`AKAO_REPO_ROOT`): fail if missing, warn if dirty.
+- Controller facilities, warning-only: artifact root, `tmux`, `claude`,
+  `curl` for `akao mirror --dashboard`, and the InferenceX clone for revision-based mirrors.
+
+### Worker container: `oaka doctor`
+
+Init runs this as its final step. Checks include:
+- Library profiles and `stacks.toml` resolve.
+- `pidfd`: Python and kernel pidfd support required by server ownership;
+  fail if unavailable.
+- Visible GPUs (AMD KFD topology or NVIDIA `nvidia-smi`), plan-GPU/HIP to
+  amd-smi index mapping where needed, and ROCm version (not required on NVIDIA).
+- InferenceX checkout and imports, plus `trace` compatibility with the
+  interfaces wrapped by trace clients.
+- Available Python serving engines (SGLang, vllm, ATOM); fail only if none is found.
+- `pd router` (the `sgl-router` binary, otherwise Python `sglang_router`) and
+  `pd mooncake`; warn when a compatible PD profile needs a missing component.
+- Artifact root; worker repository clone (`AKAO_REPO_ROOT`, warning-only);
+  `sgl-eval` and `oaka` on PATH (warning-only).
+- `cargo` on PATH or in `~/.cargo/bin` when a `stacks.toml` recipe uses it
+  (warning-only).
+
+Run doctors after init and first when diagnosing environmental failures.
+`cargo test` checks doctor behavior through `akao/tests/doctor.rs` and
+`oaka/tests/run_all.rs`. Every new prerequisite (environment variable, path or
+tool) needs a doctor check.

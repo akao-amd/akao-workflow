@@ -1,22 +1,22 @@
 //! Server profiles: `<lib>/profiles/<model>/<recipe>.toml`.
 //!
-//! A profile is a launch recipe for a serving engine (`engine`: SGLang unless it says
-//! vllm or ATOM): the model, env vars and flags.  `extends` makes a profile an overlay of another, which is how experiments
-//! are consolidated (`oaka profile save` writes only the delta).
+//! A profile defines a serving engine's model, env vars and flags (`engine`: SGLang by
+//! default, or vllm or ATOM).  `extends` overlays another profile to consolidate experiments;
+//! `oaka profile save` writes only the delta.
 //!
-//! **A profile is a file, with all its variants in it.**  The file's top level is the default
-//! variant; `[variant.<name>]` tables are its layouts and their customizations (`tp2`, `32k`,
-//! `tp2-32k`, `trace`, a PD layout, ...), addressed as `<model>/<recipe>:<name>`.  A variant may
-//! compose others of the file (`from = ["tp2", "32k"]`) and adds its own overlay on top; composed
-//! variants must not set one key to different values unless the composing variant settles it.
-//! Variants are inherited by name through `extends`: `<child>:<v>` is `<parent>:<v>`, then the
-//! child's top level, then the child's own `[variant.<v>]` (each file's level in that order).
-//! The old spelling `<recipe>-<variant>` (one file per variant) still resolves when no file of
-//! that name exists.
+//! Each profile file contains all its variants.  The top level is the default;
+//! `[variant.<name>]` tables define layouts and customizations (`tp2`, `32k`, `tp2-32k`,
+//! `trace`, a PD layout, ...), addressed as `<model>/<recipe>:<name>`.  A variant can compose
+//! others in the file (`from = ["tp2", "32k"]`), then apply its own overlay.  Conflicting
+//! composed values require an explicit resolution in the composing variant.
+//! Variants inherit by name through `extends`: apply `<parent>:<v>`, then the child's
+//! top level, then its `[variant.<v>]`, repeating that order at each file level.
+//! Legacy `<recipe>-<variant>` (originally one file per variant) still resolves when
+//! no file with that name exists.
 //!
-//! A profile is self-contained: it travels to every box with the library, where nothing
-//! else from the console exists, so `extends` (inside the library) is its only reference.
-//! Provenance and evidence are written into the file as comments, never as paths.
+//! Profiles travel with the library to boxes without the console's other files.
+//! Keep them self-contained: `extends` references only the library; provenance and evidence
+//! belong in comments, never path references.
 
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
@@ -24,8 +24,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use toml::{Table, Value};
 
-/// Flags and env vars that oaka sets itself from the plan: the model, tp and port flags of
-/// every engine, whichever engine the profile names.
+/// Model, tp and port flags owned by oaka for every engine, not settable by profiles.
 pub const RESERVED_ARGS: &[&str] = &[
     "model-path",
     "model",
@@ -35,7 +34,7 @@ pub const RESERVED_ARGS: &[&str] = &[
     "port",
     "server-port",
 ];
-/// The GPUs (HIP on AMD, CUDA on NVIDIA, numbered in nvidia-smi's PCI order): oaka's.
+/// GPU environment owned by oaka: HIP on AMD; CUDA in nvidia-smi's PCI order on NVIDIA.
 pub const RESERVED_ENV: &[&str] = &["HIP_VISIBLE_DEVICES", "CUDA_VISIBLE_DEVICES", "CUDA_DEVICE_ORDER"];
 /// What oaka sets on the SGLang servers of a `[pd]` profile: each one's role and the prefill
 /// servers' bootstrap port, which the router is told.
@@ -59,8 +58,7 @@ pub const ROUTER_BINARY: &str = "sgl-router";
 pub const ROUTER_COMMAND: &str = "python3 -m sglang_router.launch_router";
 pub const ROUTER_MODULE: &str = "sglang_router";
 
-/// The server a profile launches.  Each takes oaka's model, tp and port in its own
-/// spelling, and says differently when it is ready.
+/// Serving engine, with engine-specific model, tp and port flags and readiness checks.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Engine {
@@ -139,12 +137,12 @@ impl std::fmt::Display for Engine {
 pub struct ProfileFile {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
-    /// What it is for, multiple choice: "gfx950" or ["gfx950", "10.0"]; empty = any.
+    /// Supported targets: "gfx950" or ["gfx950", "10.0"]; empty = any.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub arch: Vec<Target>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub extends: Option<String>,
-    /// The server it launches; inherited through `extends`, SGLang when no profile says.
+    /// Serving engine; inherited through `extends`, defaulting to SGLang.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub engine: Option<Engine>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -188,9 +186,9 @@ impl ProfileFile {
     }
 }
 
-/// One `[variant.<name>]` table: an overlay on the file's top level, like a child profile, plus
-/// `from` (other variants of this name space to apply first, in order; absent = as the nearest
-/// ancestor file declares it) and `arch` (replaces the file's for this variant).
+/// One `[variant.<name>]` overlay on the file's top level, like a child profile.
+/// `from` lists variants in this namespace to apply first, in order; if absent, use the
+/// nearest ancestor file's declaration.  `arch` replaces the file's targets for this variant.
 #[derive(Debug, Default, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct VariantFile {
@@ -277,9 +275,9 @@ pub struct RoleSpec {
     pub args: Args,
 }
 
-/// `[pd]` with its `extends` chain applied.  The roles are resolved alongside the profile:
-/// every `[env]`/`[args]` overlay (a profile's, then the plan's) reaches both roles, and a
-/// role's own overlay goes on top of its profile's, so a later child or the plan still wins.
+/// `[pd]` with its `extends` chain applied.  Resolve roles alongside the profile:
+/// each `[env]`/`[args]` overlay reaches both roles, then its role-specific overlays apply.
+/// Later child overlays and, finally, plan overlays still take precedence.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Pd {
     pub prefill: RoleSpec,
@@ -387,9 +385,9 @@ impl Pd {
     }
 }
 
-/// What a profile is for: a GPU arch and a ROCm version, either `*` for any.  Written as
-/// "gfx950" (any ROCm, as before ROCm versions mattered) or ["gfx950", "10.0"]; the
-/// version matches as a prefix (sys::rocm_matches): "10.0" is any 10.0.x.
+/// Profile target: GPU arch and ROCm version, each allowing `*` for any.
+/// "gfx950" means any ROCm (the legacy form); ["gfx950", "10.0"] constrains both.
+/// Versions match by prefix (sys::rocm_matches): "10.0" means any 10.0.x.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(untagged)]
 pub enum Target {
@@ -486,7 +484,7 @@ pub struct Profile {
     /// The variant asked for, and the variants it applies at each file level, in order.
     pub variant: Option<String>,
     pub composition: Vec<String>,
-    /// Things worth a warning that do not stop it (a child's `from` leaving out a parent's).
+    /// Non-fatal warnings, e.g. a child's `from` omitting a parent's composed variants.
     pub notes: Vec<String>,
     pub description: Option<String>,
     pub arch: Vec<Target>,
@@ -618,10 +616,9 @@ pub fn overlay_args(args: &mut Vec<(String, Arg)>, t: &Table) -> Result<()> {
     overlay_flags(args, t, RESERVED_ARGS, "from the plan")
 }
 
-/// Env vars and flags an overlay changed that show only in a PD role of `eff` (vs `base`): its
-/// role values differ while the profile's own are the same, e.g. a plan setting a flag back to
-/// the profile's value over a role's own.  An overlay reaches every role alike, so `eff`'s own
-/// value (or its absence) is what the overlay set.
+/// Overlay changes visible only in a PD role of `eff` versus `base`, not in the common
+/// profile: e.g. a plan restores the profile's flag value over a role-specific value.
+/// Since overlays reach all roles, `eff`'s common value (or absence) is the value to save.
 pub fn role_only_changes(base: &Profile, eff: &Profile) -> (Vec<String>, Vec<String>) {
     let (mut env, mut args) = (Vec::new(), Vec::new());
     let (Some(bp), Some(ep)) = (&base.pd, &eff.pd) else {
@@ -655,7 +652,7 @@ fn valid_flag(k: &str) -> bool {
         && c.all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
 }
 
-/// Overlay `t` onto `args`; the `reserved` keys are oaka's, set `why`.
+/// Overlay `t` onto `args`; reject oaka-owned `reserved` keys with explanation `why`.
 fn overlay_flags(args: &mut Vec<(String, Arg)>, t: &Table, reserved: &[&str], why: &str) -> Result<()> {
     for (k, v) in t {
         if k.starts_with('-') {
@@ -811,9 +808,8 @@ impl Library {
         Ok(names)
     }
 
-    /// Every name a plan can serve, sorted by file: each file, then `<file>:<variant>` for every
-    /// variant its chain declares.  A file whose chain does not load still lists itself (resolving
-    /// it reports why).
+    /// Available profile names, sorted by file: each file, then `<file>:<variant>` for its
+    /// declared variants.  List a file even if its chain cannot load; resolution reports the error.
     pub fn list(&self) -> Result<Vec<String>> {
         let mut names = Vec::new();
         for f in self.list_files()? {
@@ -824,10 +820,9 @@ impl Library {
         Ok(names)
     }
 
-    /// The variants profile file `file` can be asked for: the ones it declares itself, in file
-    /// order.  A parent's variant is the child's only when the child names it (an empty
-    /// `[variant.<name>]` is enough): the file is the list of its layouts.  Their settings are
-    /// still inherited through the chain.
+    /// Variants declared by `file`, in file order.  A child exposes a parent's variant only
+    /// by naming it (an empty `[variant.<name>]` suffices): each file lists its own layouts,
+    /// while their settings still inherit through the chain.
     pub fn variants_of(&self, file: &str) -> Result<Vec<String>> {
         Ok(self
             .load_file(file_part(file))?
@@ -851,9 +846,9 @@ impl Library {
         self.find(name).is_ok()
     }
 
-    /// The file and variant `name` means.  `<file>:<variant>` and `<file>` are themselves; a name
-    /// with no file of its own is read the old way, `<file>-<variant>`, at the longest recipe
-    /// prefix (ending before a `-`) whose file has that variant.
+    /// Resolve `name` to a file and optional variant.  Prefer explicit `<file>:<variant>`
+    /// or an existing `<file>`.  Otherwise interpret legacy `<file>-<variant>` using the
+    /// longest recipe prefix before a `-` whose file declares that variant.
     pub fn find(&self, name: &str) -> Result<(String, Option<String>)> {
         let full = canonical(name)?;
         if let Some((file, variant)) = full.split_once(':') {
@@ -933,9 +928,9 @@ impl Library {
         Ok(chain)
     }
 
-    /// The variants `variant` applies, in order (its `from`, depth first, then itself), with
-    /// `from` read from the nearest declaration in `links` (most derived first); plus notes where
-    /// a nearer `from` leaves out variants a farther one composes (a child's `from` replaces).
+    /// Composition order: depth-first `from` variants, then `variant` itself.
+    /// Use the nearest `from` declaration in `links` (most derived first); note any variants
+    /// it omits from farther declarations, since a child's `from` replaces its parent's.
     fn composition(links: &[&Link], variant: &str) -> Result<(Vec<String>, Vec<String>)> {
         fn from_of(links: &[&Link], v: &str, notes: &mut Vec<String>) -> Result<Option<Vec<String>>> {
             let mut declared = false;
@@ -989,9 +984,9 @@ impl Library {
         Ok((out, notes))
     }
 
-    /// Load `name` (a file, `<file>:<variant>`, or an old `<file>-<variant>`) and apply its
-    /// chain: from the root up, each file's top level, then its tables of the variants the asked
-    /// variant composes, in order.
+    /// Load `name` (a file, `<file>:<variant>`, or legacy `<file>-<variant>`).
+    /// Apply the chain root first: each file's top level, then its variant tables in the
+    /// requested variant's composition order.
     pub fn resolve(&self, name: &str) -> Result<Profile> {
         let (file, variant) = self.find(name)?;
         let display = match &variant {
@@ -1110,8 +1105,8 @@ impl Library {
     }
 }
 
-/// Variants composed at one file level must not disagree: no key set to two different values by
-/// two of them, unless the composing variant (`own`, the last) sets it itself.
+/// Reject conflicting values from variants composed at one file level unless the composing
+/// variant (`own`, applied last) explicitly sets that key.
 fn check_conflicts(tables: &[(String, VariantFile)], own: Option<&str>) -> Result<()> {
     let settled = |kind: &str, key: &str| {
         tables.iter().any(|(u, t)| {

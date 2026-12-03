@@ -134,8 +134,8 @@ fn stale_wrapper(path: &Path) -> Option<String> {
     (fs::read(path).ok()? != want).then(|| format!("{} differs from {}; cp it over", path.display(), src.display()))
 }
 
-/// What a controller agent on this console uses besides akao itself: never fatal, akao
-/// runs without them.
+/// Optional controller-agent tools on this console.  Missing tools are non-fatal:
+/// akao itself runs without them.
 fn check_controller(r: &mut Report, state: &State) {
     // The week's shared record serves every unnamed controller on this console; a named one
     // ($AKAO_CONTROLLER) keeps its own under it.
@@ -200,9 +200,9 @@ fn check_hosts(r: &mut Report, state: &State) -> Vec<String> {
     }
 }
 
-/// akao's ssh credentials in the config root: `.ssh/config` (how to reach the boxes), the
-/// private keys beside it, and every key the config names (ssh skips a missing
-/// IdentityFile silently; the login fails later, far from the cause).
+/// Check the config root's ssh credentials: `.ssh/config`, adjacent private keys and every
+/// key named in the config.  ssh silently skips a missing IdentityFile, so detect it here
+/// before login fails far from the cause.
 fn check_credentials(r: &mut Report, state: &State) {
     let dir = state.root.join(".ssh");
     let cfg = dir.join("config");
@@ -294,8 +294,8 @@ fn identity_files(config: &str, home: &str) -> Vec<String> {
     out
 }
 
-/// docker's ssh:// contexts run the `ssh` found on PATH and cannot take -F, so that `ssh`
-/// must be the wrapper that reads <config root>/.ssh/config.  Proof: for every host,
+/// Docker's ssh:// contexts use `ssh` from PATH and cannot pass -F.  That executable
+/// must be the wrapper reading <config root>/.ssh/config.  Verify that, for every host,
 /// `ssh -G` through PATH resolves exactly like `ssh -F <config> -G`.
 fn check_ssh(r: &mut Report, state: &State, nicks: &[String]) {
     let cfg = state.root.join(".ssh/config");

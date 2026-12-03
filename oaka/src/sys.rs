@@ -16,12 +16,12 @@ pub fn is_nvidia(arch: &str) -> bool {
     arch.starts_with("sm_")
 }
 
-/// Ports oaka picks from; 30000 is sglang's default and always taken by someone.
+/// Candidate ports; avoid 30000 because it is sglang's default and commonly occupied.
 pub const PORT_RANGE: std::ops::RangeInclusive<u16> = 29900..=30100;
 pub const PORT_AVOID: u16 = 30000;
 
-/// The work year: that of this worker's artifact root ($AKAO_ARTIFACT_ROOT=/2026/...), the
-/// only /<year> its container mounts; else the ISO year of today (akao's rule).
+/// Work year from the worker's artifact root ($AKAO_ARTIFACT_ROOT=/2026/...),
+/// whose /<year> is mounted in its container; otherwise today's ISO year (akao's rule).
 pub fn work_year() -> String {
     artifact_root()
         .and_then(|r| root_year(&r))
@@ -58,9 +58,10 @@ fn gfx_name(v: u32) -> String {
     format!("gfx{}{:x}{:x}", v / 10000, (v / 100) % 100, v % 100)
 }
 
-/// GPU architectures in device order: $OAKA_GPUS (comma-separated archs; empty = no GPUs)
-/// when set, else the KFD topology (HIP order), else nvidia-smi (PCI order, which compiled
-/// scripts make CUDA's with CUDA_DEVICE_ORDER=PCI_BUS_ID).  None when none is available.
+/// GPU architectures in device order: $OAKA_GPUS overrides detection (comma-separated archs;
+/// empty = no GPUs).  Otherwise use KFD topology in HIP order, then nvidia-smi in PCI order.
+/// Compiled scripts enforce that CUDA order with CUDA_DEVICE_ORDER=PCI_BUS_ID.
+/// None means no detection source is available.
 pub fn gpus() -> Option<Vec<String>> {
     if let Ok(v) = std::env::var("OAKA_GPUS") {
         return Some(

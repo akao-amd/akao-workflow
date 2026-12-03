@@ -1,4 +1,4 @@
-//! `oaka compile`: plan + library + templates -> stand-alone scripts in `<workdir>/scripts/`.
+//! `oaka compile`: plan + library + templates -> standalone scripts in `<workdir>/scripts/`.
 //!
 //! The scripts never call oaka.  `oaka run` executes exactly these files.
 
@@ -25,7 +25,7 @@ fn templates() -> Result<Environment<'static>> {
     env.set_lstrip_blocks(true);
     env.set_keep_trailing_newline(true);
     env.add_filter("q", |v: minijinja::Value| q(&v.to_string()));
-    // Text in a `#` comment line: a newline would end the comment and run the rest.
+    // Keep text on one `#` comment line: a newline would make the rest executable.
     env.add_filter("comment", |v: minijinja::Value| {
         v.to_string().replace('\r', "").replace('\n', "\\n")
     });
@@ -95,7 +95,7 @@ pub fn overrides(s: &Server) -> Vec<String> {
             out.push(format!("args --{k} dropped"));
         }
     }
-    // What changed only a PD role's value (the plan's overlay reaches the roles too).
+    // Include changes visible only in a PD role; plan overlays reach every role.
     let (env, args) = role_only_changes(base, eff);
     for k in env {
         match eff.env.iter().find(|(n, _)| *n == k) {
@@ -126,9 +126,10 @@ pub struct Compiled {
     pub notes: Vec<String>,
 }
 
-/// Where a plan's servers keep their compile caches: `<artifact root>/misc/<the plan dir's path under the root>`,
-/// outside the task dirs (built intermediates; the user's journal keeps only what a person reads).  None (step.sh
-/// then uses the step's logs/) for a plan dir outside the root, or without $AKAO_ARTIFACT_ROOT.
+/// Compile caches live at `<artifact root>/misc/<the plan dir's path under the root>`,
+/// outside task dirs: caches are build intermediates, not human-readable journal artifacts.
+/// Return None if the plan dir is outside the root or $AKAO_ARTIFACT_ROOT is unset;
+/// step.sh then uses the step's logs/.
 pub fn cache_dir(dir: &Path) -> Option<String> {
     let root = sys::artifact_root()?;
     let rel = dir.strip_prefix(&root).ok().filter(|r| !r.as_os_str().is_empty())?;
@@ -142,9 +143,9 @@ pub fn compile(c: &Checked) -> Result<Compiled> {
     let env = templates()?;
     let mut notes = Vec::new();
 
-    // Ports: the plan's, else the lock's (kept even when busy: that is usually this
-    // plan's own server, started by hand), else a fresh random one.  A PD server has more
-    // than its own (Server::port_slots); the plan gives only that one.
+    // Port precedence: plan, lock, then a random free port.  Keep locked ports even when
+    // busy: usually this plan's server was started by hand.  A PD server needs additional
+    // slots (Server::port_slots); the plan specifies only its public port.
     let mut lock = plan::load_lock(dir)?;
     let slots: Vec<(String, Option<u16>)> = c
         .servers
@@ -159,8 +160,8 @@ pub fn compile(c: &Checked) -> Result<Compiled> {
     lock.port.retain(|name, _| slots.iter().any(|(slot, _)| slot == name));
     let mut ports: Vec<(String, u16)> = Vec::new();
     for (slot, given) in &slots {
-        // Taken: what earlier slots got, the plan's ports, and the ports the lock keeps for
-        // other slots (a slot new to the plan must not take a later slot's).
+        // Reserve earlier assignments, explicit plan ports and other slots' locked ports:
+        // a new slot must not take a later slot's port.
         let taken: Vec<u16> = ports
             .iter()
             .map(|(_, p)| *p)
@@ -279,9 +280,9 @@ pub fn compile(c: &Checked) -> Result<Compiled> {
         }
         // The router: the plan server's port, in front of the prefill and decode servers.
         let url = |name: &str| format!("http://127.0.0.1:{}", port_of(name));
-        // Two routers take these servers, chosen by router.sh at run time: SGLang's sgl-router binary
-        // (built from the tree's sgl-router crate; it reads each worker's PD role and bootstrap port
-        // from its /server_info) when it is on PATH, else the Python sglang_router of older images.
+        // router.sh selects at run time: SGLang's sgl-router binary on PATH, otherwise the
+        // Python sglang_router from older images.  The binary, built from the tree's
+        // sgl-router crate, reads worker PD roles and bootstrap ports from /server_info.
         let mut fixed = vec!["--pd-disaggregation".to_string()];
         for (name, role, _) in &members {
             fixed.push(match role {
@@ -402,7 +403,7 @@ pub fn compile(c: &Checked) -> Result<Compiled> {
             files.push((f.into(), text));
         }
     }
-    // step.sh's order: each client alone, or a lockstep's clients together where its first is.
+    // Preserve client order; run each lockstep group together at its first client's position.
     let mut runs: Vec<minijinja::Value> = Vec::new();
     for (i, (lockstep, file)) in clients.iter().enumerate() {
         match lockstep {

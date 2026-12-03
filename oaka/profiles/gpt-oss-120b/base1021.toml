@@ -28,9 +28,8 @@ AITER_A8W4_BACKEND = false
 SGLANG_GFX1250_W4A8_BACKEND = "triton"
 
 # gpt-oss-120b/base1021 at TP2.  Created 2026-10-21 for ww43 1021_verify_update_draft (h21-5 A0).
-# Derived from base1021 the way best-tp2 is derived from best: the same recipe (inherited via
-# extends), with the tp pin 1 -> 2 and --disable-custom-all-reduce.  base1021 inherits best's
-# tp = 1, so a plan giving it two GPUs is rejected; hence this child profile.
+# Inherits best's TP2 variant and base1021's top-level env change: tp 2 with
+# --disable-custom-all-reduce. The top-level recipe pins tp 1, so two-GPU plans need this variant.
 # --disable-custom-all-reduce: from gpt-oss-120b/tp2 via best-tp2 (AiterCustomAllreduce hung TP2
 #   on GPUs 6+7 in DPX mode, ROCm 10.0.0).  Kept so this profile differs from best-tp2 only by
 #   base1021's env line.
@@ -46,7 +45,7 @@ disable-custom-all-reduce = true
 # TP2 decode server, KV moved between them by Mooncake, behind sglang_router on the plan
 # server's port.  Created 2026-10-22 (ww43, console).  A plan gives it 4 GPUs: the first two
 # prefill, the last two decode.
-# Both servers run base1021-tp2's recipe unchanged (inherited via extends: base1021's env,
+# Both servers run base1021-tp2's recipe unchanged (composed from tp2: base1021's env,
 # best's flags, tp = 2, --disable-custom-all-reduce).  What [pd] adds is SGLang's standard PD
 # launch, as run by hand in ww43 1021_rocm101_defects (ROCM-29009: DeepSeek-R1-MXFP4 on
 # n10-17, 8x MI355X gfx950, one TP4 prefill on GPUs 0-3 + one TP4 decode on GPUs 4-7, SGLang

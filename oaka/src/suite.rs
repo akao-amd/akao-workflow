@@ -1,15 +1,15 @@
 //! Suites: `<lib>/suites/<name>.toml`, a named benchmark matrix applied to any profile.
 //!
-//! A suite fixes what is measured (layouts x ISL/OSL pairs x concurrencies, or a list of
-//! exact points, the client that measures them, and the gsm8k gate) so that "the MI45x DPX standard suite" means the same runs on every box and for
-//! every recipe; the profile says what is served.  `oaka draft --suite <name> --profile <p>
-//! --gpus <a,b>` writes one plan per layout, `<layout>/plan.toml`, each an ordinary plan
-//! (check, compile and run it as any other).  A layout places servers on the suite's GPUs
-//! by position: `[[0], [1]]` is two servers, one on each of the GPUs given.
+//! A suite fixes the workload: layouts x ISL/OSL pairs x concurrencies (or exact points),
+//! the measuring client and the gsm8k gate.  Thus "the MI45x DPX standard suite" runs the
+//! same measurements on every box and recipe; the profile defines what is served.
+//! `oaka draft --suite <name> --profile <p> --gpus <a,b>` writes `<layout>/plan.toml` for each
+//! layout, ready for the usual check, compile and run commands.  Layout GPU indices are
+//! positions in the supplied GPU list: `[[0], [1]]` places one server on each given GPU.
 //!
-//! Like a profile, a suite is self-contained but for `extends` (another suite): the child's
-//! fields replace the parent's, its layouts are added after the parent's (one of the same
-//! name replaces it in place).
+//! Like a profile, a suite is self-contained except for `extends` (another suite).
+//! Child fields replace parent fields; child layouts append after parent layouts,
+//! replacing a same-named layout in place.
 
 use crate::draft::{stack_arg, stack_block, toml_list, tree_path};
 use crate::plan::valid_server_name;
@@ -24,10 +24,10 @@ use std::fs;
 #[serde(deny_unknown_fields)]
 pub struct SuiteFile {
     pub description: Option<String>,
-    /// GPU archs it is for; empty = any.  Absent: the parent's.
+    /// Supported GPU archs; empty = any, absent = inherit the parent's.
     pub arch: Option<Vec<String>>,
     pub extends: Option<String>,
-    /// How many GPUs it takes (`--gpus` must give exactly these).
+    /// Required GPU count (`--gpus` must supply exactly this many).
     pub gpus: Option<usize>,
     /// The GPUs must be the partitions of one physical GPU, in order: plan GPUs 2k, 2k+1
     /// (a DPX mode of gfx1250, where HIP numbers a GPU's two partitions next to each other).
@@ -45,9 +45,9 @@ pub struct SuiteFile {
     pub prefill_steps: Option<u32>,
     /// A gsm8k gate per server, before its throughput points.
     pub gsm8k: Option<Gsm8kGate>,
-    /// Overlays every server of every layout gets (`[server.env]`/`[server.args]` in the plans):
-    /// what the suite's points need of any recipe (a context length, no batch cap).  A child's
-    /// entries override its parent's by name; `false` drops the profile's.
+    /// Overlays applied to every server in every layout (`[server.env]`/`[server.args]`).
+    /// Express workload requirements such as context length or no batch cap.  Child entries
+    /// override parent entries by name; `false` drops the profile's value.
     #[serde(default)]
     pub env: toml::Table,
     #[serde(default)]
@@ -93,14 +93,14 @@ pub struct Layout {
     /// Measure the servers at the same time (their fixed-seq clients in lockstep).
     #[serde(default)]
     pub lockstep: bool,
-    /// Serve the profile's variant `<profile>:<variant>` (its `[variant.<name>]`), e.g. "tp2-32k"
-    /// or "pd1p1d"; the draft fails, naming it, when the profile has none.
+    /// Serve `<profile>:<variant>` (its `[variant.<name>]`), e.g. "tp2-32k" or "pd1p1d".
+    /// Drafting fails with the variant's name if the profile does not declare it.
     pub variant: Option<String>,
-    /// The old spelling of `variant`: serve `<profile><suffix>`, e.g. "-pd1p1d", a separate file
-    /// or (the profile-is-a-file library) the variant after the dash.
+    /// Legacy `variant` spelling: serve `<profile><suffix>`, e.g. "-pd1p1d".
+    /// Resolves to a separate file or the variant after the dash in a profile file.
     pub profile_suffix: Option<String>,
-    /// Exact `[isl, osl, conc]` points for this layout only, replacing the suite's points or
-    /// matrix: where the layout cannot hold the suite's concurrency (a TP1 server's KV cache).
+    /// Exact `[isl, osl, conc]` points for this layout, replacing the suite's points or matrix
+    /// when its concurrency exceeds the layout's capacity (e.g. a TP1 server's KV cache).
     pub points: Option<Vec<[u32; 3]>>,
 }
 
@@ -339,9 +339,8 @@ impl Suite {
         Ok(())
     }
 
-    /// The points as client-sized groups, (isl_osl, conc), whose cross products are exactly
-    /// the suite's points: the matrix is one group; exact points are grouped by concurrency, in
-    /// the order they are listed.
+    /// Client-sized (isl_osl, conc) groups whose cross products reproduce the suite's points.
+    /// A matrix forms one group; exact points group by concurrency in their listed order.
     pub fn groups(&self) -> Vec<(Vec<[u32; 2]>, Vec<u32>)> {
         if self.points.is_empty() {
             return vec![(self.isl_osl.clone(), self.conc.clone())];
@@ -467,8 +466,8 @@ pub struct DraftOptions<'a> {
     pub stacks: &'a [String],
     pub thinking: bool,
     pub port: Option<u16>,
-    /// What the drafted plans are checked against (Machine::probe() in a worker): the suite's
-    /// arch and each profile's targets.
+    /// Machine used to check the suite's arch and each profile's targets
+    /// (Machine::probe() in a worker).
     pub machine: &'a crate::plan::Machine,
 }
 
@@ -628,8 +627,8 @@ pub fn render(lib: &Library, suite: &Suite, o: &DraftOptions) -> Result<Vec<(Str
             out += "\n";
             out += &stack_block(s, &pkg.repo, &tree_path(s, o.dir), commit);
         }
-        // The plan's own rules (GPUs per server, PD shares, ports, clients), without its stack,
-        // whose commit may still be the caller's to fill in.
+        // Check plan rules (GPUs per server, PD shares, ports, clients), excluding the stack:
+        // the caller may still need to fill in its commit.
         let mut plan: crate::plan::Plan = toml::from_str(&out).context("a drafted plan does not parse")?;
         plan.stack.clear();
         crate::plan::check_plan(&lib.root, plan, lib, o.machine)

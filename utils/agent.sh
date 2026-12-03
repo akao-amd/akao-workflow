@@ -18,7 +18,7 @@ AUTO_YES=false
 INSTALL_DIR="${AGENT_INSTALL_DIR:-$HOME}"
 NVM_VERSION="${NVM_VERSION:-v0.40.3}"
 NODE_VERSION="${NODE_VERSION:-22}"
-# @anthropic-ai/claude-code requires node >=22; an older node already on PATH is replaced.
+# @anthropic-ai/claude-code requires Node 22+; NODE_VERSION defaults to 22.
 NODE_MIN_MAJOR=22
 
 RED='\033[0;31m'
@@ -223,15 +223,15 @@ setup_codex_model_catalog() {
     # Providing an explicit catalog entry with use_responses_lite: false prevents
     # the BadRequest error.  See https://github.com/openai/codex/issues/31882
     #
-    # This script extracts the embedded model catalog from the Codex binary,
-    # clones the gpt-5.5 entry as "gpt-5-codex" with use_responses_lite=false,
-    # and writes the result. This keeps the catalog in sync with each Codex
-    # upgrade instead of hard-coding a static copy that drifts.
+    # Extract the installed binary's catalog and use gpt-5.5 as the preferred
+    # donor for the custom gpt-5-codex and o3 entries. Disable use_responses_lite
+    # for every model. Reading the catalog anew keeps metadata aligned with
+    # Codex upgrades instead of maintaining a static copy.
     #
-    # The clones also get supports_search_tool=false: the gpt-5-codex deployment
+    # The custom entries also get supports_search_tool=false: the gpt-5-codex deployment
     # rejects the tool ("Tool 'tool_search' is not supported with
     # gpt-5-codex-2025-09-15"), while the gpt-6.x deployments accept it, so the
-    # built-in entries stay as they are.
+    # built-in entries retain their search-tool metadata.
 
     # npm installs the platform's package only: codex-linux-x64 or, on ARM64 (GB300), codex-linux-arm64.
     local npm_arch triple

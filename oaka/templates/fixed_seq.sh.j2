@@ -35,9 +35,9 @@ fi
 say "InferenceX $(git -C "$INFX" rev-parse --short HEAD 2>/dev/null || echo '?') at $INFX"
 mkdir -p "$OUT"
 
-# lockstep <run>: when step.sh runs this client in a lockstep (OAKA_LOCKSTEP_DIR, with
-# OAKA_LOCKSTEP_N clients), start the run only once every client of it is ready to start
-# the same run; stop when one of them has failed.  Run by hand: no waiting.
+# lockstep <run>: with OAKA_LOCKSTEP_DIR and OAKA_LOCKSTEP_N set by step.sh, wait until
+# every client is ready for this same run; abort if any client fails. Run by hand without
+# those variables: no waiting.
 lockstep() {
     [ -n "${OAKA_LOCKSTEP_DIR:-}" ] || return 0
     local run=$1

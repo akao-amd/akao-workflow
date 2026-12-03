@@ -8,10 +8,10 @@ use crate::state::{self, Host, State};
 use anyhow::{bail, Context, Result};
 use std::path::Path;
 
-/// The fixed part of every `docker run`; per-host mounts and rest args follow it.
-/// `docker run` before the mounts, per [`Gpu`]: AMD's devices, or NVIDIA's `--gpus all`
-/// (the flags of a hand-run GB300 container, ww42, plus the host network every worker has:
-/// the trays' agents reach the AMD gateway through the host's loopback, agent_greenhouse.sh).
+/// Fixed `docker run` arguments, selected by [`Gpu`]; per-host mounts and rest args follow.
+/// AMD uses device mounts; NVIDIA uses `--gpus all` (from a hand-run GB300 container, ww42).
+/// Both use host networking: tray agents reach the AMD gateway through the host's loopback
+/// via agent_greenhouse.sh.
 const DOCKER_RUN_SKELETON: &[&str] = &[
     "run",
     "--rm",
@@ -65,7 +65,7 @@ const NVIDIA_RUN_SKELETON: &[&str] = &[
     "TERM=tmux-256color",
 ];
 
-/// The GPUs of a host, told by its device nodes in step 1.
+/// Host GPU vendor, detected from device nodes in step 1.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Gpu {
     /// `/dev/kfd`
@@ -85,24 +85,24 @@ pub struct Options {
     pub week: Option<String>,
     /// The worker's artifact root, instead of /<year>/<week>/<name>.
     pub artifact_root: Option<String>,
-    /// The container's image (`akao mirror`: the entry's); None takes the image an existing
-    /// akao_<name> runs (a refresh), and fails for a new one.
+    /// Container image (`akao mirror`: the entry's).  None reuses an existing
+    /// akao_<name>'s image for a refresh; a new container requires an image.
     pub image: Option<String>,
     pub skip_setup: bool,
     /// Preserve the box's shared InferenceX checkout while another worker is measuring.
     pub keep_infx: bool,
 }
 
-/// Everything init needs, resolved from the arguments and state up front.
+/// Init settings resolved from arguments and state before host probes.
 pub struct Plan {
     pub host: Host,
     /// docker context name (= nick)
     pub context: String,
     /// akao_<name>
     pub container: String,
-    /// The requested image; empty until step 1 adopts an existing container's when none was given.
+    /// Requested image; if omitted, empty until step 1 adopts an existing container's image.
     pub image: String,
-    /// Whose GPUs the host has; AMD until step 1 has looked.
+    /// Host GPU vendor; defaults to AMD until step 1 probes it.
     pub gpu: Gpu,
     pub year: String,
     /// The worker's artifact root, /<year>/<week>/<name> unless given: its working directory
@@ -202,8 +202,8 @@ impl Plan {
     }
 }
 
-/// `tar` of `paths` in `dir` to stdout, owned root.  Deploys dereference symlinks
-/// (`deref`): a link into the console's tree would dangle on a box.
+/// Archive `paths` from `dir` to stdout with root ownership.  Deploys dereference
+/// symlinks (`deref`): links into the console's tree would dangle on a box.
 fn tar_create(dir: &Path, paths: &[String], excludes: &[&str], deref: bool) -> Vec<String> {
     let mut argv: Vec<String> = vec!["tar".into(), "-C".into(), dir.display().to_string()];
     if deref {
@@ -220,9 +220,9 @@ fn tar_create(dir: &Path, paths: &[String], excludes: &[&str], deref: bool) -> V
 /// Where the repo bundle lands in the container on its way into the clone.
 const REPO_BUNDLE: &str = "/root/.cache/akao-workflow.bundle";
 
-/// Bash, run in the worker: clone the bundle into `repo` the first time; later fetch it into
-/// `refs/remotes/console/*` and fast-forward `main` only while the clone is on main, clean
-/// and behind.  Never fatal for the worker's own state; says what it did.
+/// Worker-side Bash: clone the bundle into `repo` initially; later fetch it into
+/// `refs/remotes/console/*`.  Fast-forward only a clean `main` that is behind console/main.
+/// Other worker checkout states are reported and preserved, not treated as fatal.
 pub fn repo_sync_script(bundle: &str, repo: &str, origin: Option<&str>) -> String {
     let (b, r) = (q(bundle), q(repo));
     let set_origin = origin
@@ -256,10 +256,10 @@ rm -f "$B""#
     )
 }
 
-/// Bash, run in the worker: clone InferenceX (`repo`) into `dir` the first time; later bring
-/// it to origin's latest `main`, from whatever branch or commit it is on, unless that would
-/// lose work (uncommitted changes, or commits of a local `main` that origin's lacks): then it
-/// is left as is and says so.  Fatal only when it cannot clone, or `dir` is not a checkout.
+/// Worker-side Bash: clone InferenceX (`repo`) into `dir` initially; later update it to
+/// origin's latest `main` from any branch or commit.  Preserve and report uncommitted changes
+/// or local `main` commits absent from origin.  Failure to fetch or update is a warning;
+/// failure to clone, or a non-checkout at `dir`, is fatal.
 pub fn infx_sync_script(dir: &str, repo: &str) -> String {
     let (x, u) = (q(dir), q(repo));
     format!(
@@ -314,8 +314,8 @@ impl Steps {
     }
 }
 
-/// A worker's artifact root given by hand: absolute, under /<year> (the only directory a
-/// worker keeps: containers run --rm), no `..`.
+/// Validate an explicit worker artifact root: absolute, under /<year>, with no `..`.
+/// The /<year> mount persists after the container exits (`--rm`).
 fn check_artifact_root(root: &str, year: &str) -> Result<()> {
     let ok = root.starts_with(&format!("/{year}/"))
         && root.trim_end_matches('/').len() > year.len() + 1
@@ -333,14 +333,14 @@ const EXISTING_FORMAT: &str = "{{.Id}}{{println}}{{.Config.Image}}{{println}}{{.
      {{range .Mounts}}{{println}}mount {{.Destination}} {{.Source}}{{end}}\
      {{range .Config.Env}}{{println}}env {{.}}{{end}}";
 
-/// What an existing akao_<name> was created with; init adapts to it rather than to today.
+/// Existing akao_<name> settings; refresh adopts them instead of today's derived values.
 #[derive(Debug, PartialEq)]
 pub struct Existing {
-    /// What step 6 checks it is still the same container by.
+    /// Container ID rechecked in step 6 to detect replacement.
     pub id: String,
     pub image: String,
-    /// Its $AKAO_ARTIFACT_ROOT, else (a container from before it) its working directory,
-    /// where every `docker exec` starts.
+    /// $AKAO_ARTIFACT_ROOT, or the working directory for older containers without it.
+    /// Every `docker exec` starts in that working directory.
     pub root: String,
     /// Whether the root is pinned ($AKAO_ARTIFACT_ROOT) rather than the working directory.
     pub pinned: bool,
@@ -384,8 +384,8 @@ fn looks_like_year_root(root: &str) -> bool {
         .is_some_and(|y| y.len() == 4 && y.bytes().all(|b| b.is_ascii_digit()))
 }
 
-/// Make the plan agree with an existing container: it must run the requested image, and its
-/// artifact root stays what it was.  A request it cannot satisfy fails before anything changes.
+/// Reconcile the plan with an existing container: require the requested image and preserve
+/// its artifact root.  Reject incompatible requests before changing anything.
 fn adopt(p: &mut Plan, e: &Existing, opts: &Options) -> Result<()> {
     println!("  {} exists: image {}, artifact root {}", p.container, e.image, e.root);
     let remove = format!("docker --context {} rm -f {}", p.context, p.container);
@@ -400,8 +400,8 @@ fn adopt(p: &mut Plan, e: &Existing, opts: &Options) -> Result<()> {
             e.image
         );
     }
-    // A container of this name that akao init did not make (started by hand: no pinned root,
-    // the image's own working directory) has no artifact root to adopt.
+    // A manually started container with no pinned root and the image's working directory
+    // has no artifact root to adopt.
     if !e.pinned && !e.root.starts_with(&format!("/{}/", p.year)) && !looks_like_year_root(&e.root) {
         bail!(
             "{} was not made by akao init (no {}, working directory {}); leave it be, or remove it first ({remove}) \
@@ -420,8 +420,8 @@ fn adopt(p: &mut Plan, e: &Existing, opts: &Options) -> Result<()> {
             p.year
         );
     }
-    // Init writes the control plane, the home and mirror's brief where hosts.tsv says; the
-    // container must read them from there.
+    // Init writes the control plane, home and mirror brief at hosts.tsv's paths;
+    // the container must mount those same paths.
     for (dst, src) in [
         (format!("/{}", p.year), p.host_year_dir()),
         ("/root".to_string(), p.host_container_home.clone()),
@@ -500,8 +500,8 @@ pub fn run(state: &State, r: &Runner, opts: &Options) -> Result<Plan> {
     let cfg = r.query(&r.ssh_config_argv(nick))?;
     let hostname = cfg.lines().find_map(|l| l.strip_prefix("hostname ")).unwrap_or(nick);
     println!("  {nick} -> {hostname}");
-    // The probes below read any failure as "absent": first prove the login works, so a key
-    // the box refuses fails here, with ssh's own message, not as "no GPUs".
+    // Later probes treat any failure as "absent".  Verify login first so a rejected key
+    // reports ssh's error instead of "no GPUs".
     r.query(&r.ssh_argv(nick, "true"))
         .with_context(|| format!("cannot run a command on {nick} over ssh (its message is above)"))?;
     let has = |dev: &str| -> Result<bool> { Ok(r.probe(&r.ssh_argv(nick, &format!("test -e {dev}")))?.is_some()) };
@@ -513,8 +513,8 @@ pub fn run(state: &State, r: &Runner, opts: &Options) -> Result<Plan> {
     } else {
         bail!("{nick} has neither /dev/kfd (AMD) nor /dev/nvidiactl (NVIDIA): no GPUs for a worker");
     };
-    // Before anything changes on the host: docker must answer (through the endpoint: no
-    // context yet), and an existing container decides the image and the artifact root.
+    // Before host mutations, verify docker through the endpoint (no context yet).
+    // An existing container determines the image and artifact root.
     let endpoint = format!("ssh://{nick}");
     let docker_h = |args: &[&str]| -> Vec<String> {
         ["docker", "-H", &endpoint]
@@ -666,7 +666,7 @@ pub fn run(state: &State, r: &Runner, opts: &Options) -> Result<Plan> {
     r.run(&["docker", "context", "use", &p.context].map(String::from))?;
 
     s.next("container");
-    // Still the container step 1 judged (another controller may have replaced it since).
+    // Recheck identity: another controller may have replaced the container since step 1.
     let now = r.probe(&p.docker(&[
         "container",
         "inspect",
@@ -715,8 +715,8 @@ pub fn run(state: &State, r: &Runner, opts: &Options) -> Result<Plan> {
     match &repo {
         None => println!("  skipped (--skip-setup)"),
         Some(repo) => {
-            // A bundle of the console's branches: no network, unpushed commits included,
-            // and fetching it never touches the worker's own work.
+            // Bundle the console's branches, including unpushed commits, without network.
+            // Fetching the bundle leaves the worker's own work untouched.
             let origin = r
                 .probe(&["git", "-C", repo, "remote", "get-url", "origin"].map(String::from))?
                 .map(|o| o.trim().to_string());
@@ -729,9 +729,9 @@ pub fn run(state: &State, r: &Runner, opts: &Options) -> Result<Plan> {
                 &[],
                 &repo_sync_script(REPO_BUNDLE, state::WORKER_REPO, origin.as_deref()),
             ))?;
-            // The static oaka the hook built: git-ignored, so it travels beside the bundle,
-            // into the same place in the clone (the library is the clone's oaka/); the
-            // aarch64 build for an ARM64 container (the GB300 trays).
+            // The hook-built static oaka is git-ignored: ship it beside the bundle to the
+            // same path in the clone (whose oaka/ is the library).  Use the aarch64 build
+            // for ARM64 containers (the GB300 trays).
             let bin = format!("{}/oaka/bin", state::WORKER_REPO);
             let arm = r
                 .probe(&p.exec(&[], "uname -m"))?
@@ -758,9 +758,9 @@ pub fn run(state: &State, r: &Runner, opts: &Options) -> Result<Plan> {
             &[],
             &format!("test -x /root/.local/bin/claude || bash {utils}/agent.sh --yes"),
         ))?;
-        // A box that cannot resolve the AMD gateway (the GB300 trays, in an outside cloud)
-        // reaches it through the console: the launchers get agent_greenhouse.sh's route, and
-        // the console keeps the tunnel up (`agent_greenhouse.sh tunnel <nick>`, said below).
+        // Boxes that cannot resolve the AMD gateway (the GB300 trays, in an outside cloud)
+        // reach it through the console.  Launchers use agent_greenhouse.sh's route; the
+        // console maintains the tunnel (`agent_greenhouse.sh tunnel <nick>`, printed below).
         if r.probe(&p.exec(&[], "getent hosts llm-api.amd.com"))?.is_none() {
             if let Some(repo) = &repo {
                 let route = format!("{repo}/utils/agent_greenhouse.sh");
@@ -771,19 +771,19 @@ pub fn run(state: &State, r: &Runner, opts: &Options) -> Result<Plan> {
                 );
             }
         }
-        // oaka's gsm8k client.  From PyPI on its own: never sglang[test], which pulls
-        // PyPI sglang over the image's.  Its deps are pure Python (no torch/triton/sglang).
-        // Not fatal: an image whose pip refuses (e.g. a mirrored vllm/ATOM one) still gets
-        // its agent; oaka doctor then warns that gsm8k clients cannot run.
+        // Install oaka's gsm8k client alone from PyPI, never via sglang[test], which would
+        // replace the image's sglang.  Its deps are pure Python (no torch/triton/sglang).
+        // Failure is non-fatal: images whose pip refuses (e.g. mirrored vllm/ATOM images)
+        // still get an agent; oaka doctor warns that gsm8k clients cannot run.
         r.run(&p.exec(
             &[],
             "command -v sgl-eval >/dev/null || python3 -m pip install sgl-eval \
              || echo 'warning: pip install sgl-eval failed; gsm8k clients will not run here'",
         ))?;
-        // cargo, which the library's SGLang recipe needs (sglang.srt.rust_extensions): rustup
-        // into the container's home, where that recipe looks (~/.cargo/bin).  Without it a
-        // [stack.sglang] install fails after Triton's and AITER's long builds (d21-04, 12-01).
-        // Not fatal, like sgl-eval: oaka doctor then warns.
+        // Install cargo via rustup into ~/.cargo/bin, where the library's SGLang recipe
+        // (sglang.srt.rust_extensions) looks.  Without it, [stack.sglang] fails after
+        // Triton's and AITER's long builds (d21-04, 12-01).
+        // Failure is non-fatal, like sgl-eval; oaka doctor warns.
         r.run(&p.exec(
             &[],
             "command -v cargo >/dev/null || test -x /root/.cargo/bin/cargo \
@@ -813,10 +813,9 @@ pub fn run(state: &State, r: &Runner, opts: &Options) -> Result<Plan> {
     r.run(&p.exec(&[], &infx_script))?;
 
     s.next("worker doctor");
-    // The worker's GPU arch and ROCm version (what plans' profiles are checked against)
-    // and every prerequisite oaka's scripts need, now that setup is done: a container
-    // from the wrong image, or a step that silently failed, shows here.  Reported, not
-    // fatal: the container is up, and the report names each fix.
+    // After setup, report the worker's GPU arch, ROCm version (used to validate profiles)
+    // and script prerequisites.  This exposes a wrong image or a silently failed step.
+    // Findings are non-fatal: the container is up, and the report names each fix.
     // The clone's oaka; a container set up before the repo shipped has /<year>/oaka's.
     let oaka = format!("{}/oaka/bin/oaka", state::WORKER_REPO);
     let legacy = format!("/{}/oaka/bin/oaka", p.year);
