@@ -1,0 +1,72 @@
+# Stack base1204 (12-04, user): base1203 (= base1130_v3's own commits rebased onto the v1.0.0 image's trees and a later
+# AITER main) plus the TP2EP2 enhancement, on rocm/sgl-dev:v1.0.0-rocm101-mi45x-20261202.
+#   SGLang = branch base1204 of akao-amd/sglang (51a5af30f2): base1203 (c045ac850c) + three commits, all in the gfx1250 W4A8 MoE:
+#     6881537770  take MORI EP dispatch output (d21-18 0002_mori_dev; inert without --moe-a2a-backend mori)
+#     d38998f72c  opt-in gluon experts under expert parallelism (SGLANG_GFX1250_W4A8_EP_GLUON; d21-15/d21-18)
+#     51a5af30f2  fused gather + static FP8 quant under expert parallelism (no switch: on with ..._FUSED_GATHER_QUANT=1)
+#   AITER = branch base1204 of akao-amd/aiter = base1203 (8b7db48e06), unchanged.
+#   Triton = the image's own triton-custom (b7ddcf86).  Deviation from base1203, whose Triton adds d436c49e2f: a rebuilt
+#     Triton breaks the image's utlx_plugin (libutlx.so: undefined MLIR symbol, version TRITON), and the sampler's
+#     torch.compile then fails (sla_h13_17 arm B, 12-04).  Branch base1204 of akao-amd/triton = b7ddcf86.
+# Install as base1203: AITER ENABLE_CK=0 GPU_ARCHS=gfx1250 with AITER_USE_SYSTEM_TRITON=1 (image FlyDSL 0.5.0 kept);
+# SGLang AOT kernels with AMDGPU_TARGET=gfx1250, then `pip install -e python/`.
+# Env and per-shape settings: base1130_v3's, unchanged (the six meta1124 layouts serve the inherited variants).
+#
+# TP2EP2 enhancement ([variant.tp2ep2-gluon*]): TP2 with expert parallelism 2 and NO a2a backend (not MORI EPv1/EPv2), the experts on the
+# tuned gluon kernels and the glue fused.  Evidence (h13-17 DPX, 12-04, local/003_follow_up_gpt_oss):
+#   32k c168, decode OTT (server Decode batch median), one run each on the same GPU pair (HIP 4,5): TP2 9600 tok/s
+#   (17.50 ms), TP2EP2-gluon 9554 (17.59 ms): 0.995x, parity within the box's ~1.8 % pair-to-pair spread; GSM8K 0.961.
+#   128k and 1M not yet measured on base1204 (h13-17 offline 12-04).
+#   Before: base1130_v3 tp2ep2-noa2a was +20-28 % ITL vs TP2 (triton experts, torch glue), EP_GLUON alone +5-6 %.
+# Per setting:
+#   ep-size = 2                          experts split 64 + 64 over the two ranks, combined by the TP all-reduce
+#   SGLANG_GFX1250_W4A8_EP_GLUON = "1"   gluon _moe_gemm_a8w4_decode over FlyDSL-layout weights under EP (bitwise
+#                                        equal to the triton experts; d21-15 probe, d21-18 op test)
+#   (fused gather)                       inherited SGLANG_GFX1250_W4A8_FUSED_GATHER_QUANT=1 now covers EP (51a5af30f2)
+# Routing under EP is still torch topk + AITER ep_sort_routing (not fused; ~0.4 ms/step at 32k): AITER work, not here.
+
+description = "gpt-oss-120b base1204 : base1130_v3's server on the base1204 trees (base1203 + TP2EP2 enhancement)"
+arch = ["gfx1250"]
+extends = "gpt-oss-120b/base1130_v3"
+
+[variant.32k]
+description = "gpt-oss-120b base1204-32k : base1130_v3-32k on the base1204 trees"
+
+[variant.128k]
+description = "gpt-oss-120b base1204-128k : base1130_v3-128k on the base1204 trees"
+
+[variant.1m]
+description = "gpt-oss-120b base1204-1m : base1130_v3-1m on the base1204 trees (FP8 off at 1M)"
+
+[variant.tp2]
+description = "gpt-oss-120b base1204-tp2 : base1130_v3-tp2 on the base1204 trees"
+
+[variant.tp2-32k]
+description = "gpt-oss-120b base1204-tp2-32k : base1130_v3-tp2-32k on the base1204 trees"
+
+[variant.tp2-128k]
+description = "gpt-oss-120b base1204-tp2-128k : base1130_v3-tp2-128k on the base1204 trees"
+
+[variant.tp2-1m]
+description = "gpt-oss-120b base1204-tp2-1m : base1130_v3-tp2-1m on the base1204 trees (FP8 off at 1M)"
+
+[variant.tp2ep2-gluon]
+description = "gpt-oss-120b base1204-tp2ep2-gluon : base1204-tp2 with expert parallelism 2 (no a2a), gluon experts, fused gather"
+from = ["tp2"]
+[variant.tp2ep2-gluon.env]
+SGLANG_GFX1250_W4A8_EP_GLUON = "1"
+[variant.tp2ep2-gluon.args]
+ep-size = 2
+
+[variant.tp2ep2-gluon-32k]
+from = ["tp2-32k", "tp2ep2-gluon"]
+description = "gpt-oss-120b base1204-tp2ep2-gluon-32k : base1204-tp2-32k with EP 2, gluon experts, fused gather"
+
+[variant.tp2ep2-gluon-128k]
+from = ["tp2-128k", "tp2ep2-gluon"]
+description = "gpt-oss-120b base1204-tp2ep2-gluon-128k : base1204-tp2-128k with EP 2, gluon experts, fused gather"
+
+# FP8 qkv/o_proj off, as tp2-1m.
+[variant.tp2ep2-gluon-1m]
+from = ["tp2-1m", "tp2ep2-gluon"]
+description = "gpt-oss-120b base1204-tp2ep2-gluon-1m : base1204-tp2-1m with EP 2, gluon experts, fused gather (FP8 off at 1M)"
