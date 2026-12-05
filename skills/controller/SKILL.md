@@ -316,6 +316,21 @@ need no review round.
 
 ## When the user is away
 
+**Unblocking progress during the user's night is a must.** A queue that waits for the morning loses a day of GPU
+time. Act without asking again when:
+
+- a trigger the user already set fires ("take over h13-17 when the other worker ends", "run X after Y");
+- another controller relays a hand-off in the user's name ("on the user's instruction ... take over"). Record its words in
+  the next record and act on it within the user's own recorded limits (boxes, GPUs, ports, other users' containers).
+
+Before the user leaves, get what the night's queue needs: the grants (below), and the Claude Code permission rules for the
+actions it will run (`akao init`/`cp`/`task`, `docker --context <nick> exec`, the lanes). An auto-mode check that blocks one
+of them at 02:00 stops the queue until morning. If an action is blocked anyway, run everything that does not depend on
+it, leave the blocked step as a written, ready-to-run record (`NNN_*.sh`, with why it was blocked), and put it first in
+the morning message. Night widens nothing: no new box, GPU, model download, push or publication beyond what the user
+granted, and never another user's process. (ww49 12-05: a hand-off of h13-17 relayed by controller 1204_trial at 02:10
+CST was blocked and waited for the user; misc 062.)
+
 Before acting on a standing grant ("answer whatever the workers ask", "run unattended"),
 record the user's exact words and scope: workers, task and hours. Act only within it.
 On this console, root `claude` refused `--dangerously-skip-permissions`;
