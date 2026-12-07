@@ -115,6 +115,30 @@ explicitly requested branch/PR workflow instead when the user specifies one.
   library. Commit the recipe like any other fix.
 - For a small, unrelated issue, note it in the report and continue the task.
 
+## Upstream PRs (every role)
+
+For PRs to upstream projects such as ROCm/aiter and sgl-project/sglang. The
+first three points come from an AITER maintainer's review (2026-12-07).
+
+- **Look before writing a kernel.** Search open PRs, drafts included. If one
+  already does the job, contribute to it (for example, shapes or config rows)
+  instead of adding a parallel kernel.
+- **Prefer extending an existing kernel.** A PR that adds a kernel must
+  explain in detail why no existing kernel works and why the existing one is
+  not extended (for example, as a constexpr mode).
+- **Tests reach what nothing else reaches.** Do not add configuration-checking
+  tests (which row, tile or launch value gets selected). Add a test only for
+  behavior the existing suites cannot reach, such as a corner case or a path no
+  existing test selects, and say which in the PR body.
+- **Public text is platform-free** (user rule). Bodies, commit messages, code
+  comments and replies give relative results and the arch (for example
+  `gfx1250`) only: no box or host names, firmware or MC configuration, power
+  caps, partition modes, clocks, product-coded image tags, absolute timings or
+  competitor numbers, and no internal names (bench dirs, request IDs, agent
+  names). GitHub keeps edit history, so get this right before posting.
+- **Draft status means something.** Say in the body why a PR is a draft. Close
+  or withdraw a PR only with the user's agreement.
+
 ## Credentials
 
 Read credentials from the environment at use, for example `"$GH_TOKEN"`.
