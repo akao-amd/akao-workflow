@@ -1,0 +1,10 @@
+# DeepSeek-R1-0528 MXFP4 (Quark-quantized MoE experts) on the flags of ROCm QA's sglang_deepseek_r1_mxfp4_basic_perf,
+# the job of ROCM-35696 (SGLang 0.5.21 -> 1.0.0 image: median TTFT ~2.5 s -> 11.6 s on MI350X).  QA's catalog is not
+# accessible; "basic" is taken as --tp 8 --trust-remote-code with the image's defaults for everything else (brief of
+# 2026-12-08, controller rocm).  tp comes from the plan's GPUs.  QA's checkpoint may differ from /model's.
+description = "DeepSeek-R1-0528 MXFP4, ROCm QA's ROCM-35696 'basic' flags: TP8, image defaults"
+arch = ["gfx950"]
+model = "/model/DeepSeek-R1-0528-MXFP4"
+
+[args]
+trust-remote-code = true

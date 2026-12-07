@@ -1,0 +1,11 @@
+# Kimi-K2.5 on the flags of ROCm QA's Kimi-K2.5 aiter_mla_default TP8 job, part of ROCM-35696 (SGLang 0.5.21 -> 1.0.0
+# image: TTFT 34.4 s -> 73.6 s, output tok/s -15.6% on MI350X).  QA's catalog is not accessible; taken as --tp 8
+# --trust-remote-code --attention-backend aiter with the image's defaults for everything else (brief of 2026-12-08,
+# controller rocm).  tp comes from the plan's GPUs.
+description = "Kimi-K2.5, ROCm QA's ROCM-35696 aiter_mla_default flags: TP8, aiter attention, image defaults"
+arch = ["gfx950"]
+model = "/model/Kimi-K2.5"
+
+[args]
+trust-remote-code = true
+attention-backend = "aiter"
