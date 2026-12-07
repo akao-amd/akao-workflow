@@ -123,6 +123,7 @@ kind = "gsm8k"             # accuracy gate: the run stops when score < min_score
 server = "quant"
 thinking = false
 min_score = 0.90
+# num_examples = 20         # smoke subset of N questions; default all (the full gate)
 
 [[client]]
 kind = "fixed-seq"         # InferenceX fixed-sequence-length throughput
@@ -174,7 +175,9 @@ run 1 had compiled kernels. These are historical observations, not universal rat
 ### Accuracy gate
 
 `gsm8k` runs `sgl-eval run gsm8k` with temperature 1.0, top-p 1.0, seed 42,
-8192 maximum tokens and 64 threads.
+8192 maximum tokens and 64 threads. `num_examples = N` limits it to N questions
+(`--num-examples`) for start-up smoke checks of flag variants; such a score is a
+smoke result, not the full gate.
 
 ### Lockstep clients
 

@@ -338,10 +338,13 @@ pub fn compile(c: &Checked) -> Result<Compiled> {
         };
         let text = match cl {
             ClientSpec::Gsm8k {
-                thinking, min_score, ..
-            } => env
-                .get_template("gsm8k.sh")?
-                .render(context! { thinking, min_score => format!("{min_score:.2}"), ..common })?,
+                thinking,
+                min_score,
+                num_examples,
+                ..
+            } => env.get_template("gsm8k.sh")?.render(
+                context! { thinking, min_score => format!("{min_score:.2}"), num_examples, ..common },
+            )?,
             ClientSpec::FixedSeq {
                 isl_osl,
                 conc,
@@ -675,6 +678,7 @@ served-model-name = "mm"
 kind = "gsm8k"
 server = "a"
 thinking = true
+num_examples = 20
 
 [[client]]
 kind = "fixed-seq"
@@ -718,6 +722,7 @@ off_spec = { prompts_per_conc = 4 }
         assert!(fixed.contains("--model mm "));
         assert!(fixed.contains("--tokenizer /model/m "));
         assert!(read("client_01_gsm8k_a.sh").contains("    --thinking \\\n"));
+        assert!(read("client_01_gsm8k_a.sh").contains("    --num-examples 20 \\\n"));
         let step = read("step.sh");
         assert!(step.contains("start_server a\n"));
         assert!(step.contains("run_client client_02_fixed-seq_a.sh\n"));

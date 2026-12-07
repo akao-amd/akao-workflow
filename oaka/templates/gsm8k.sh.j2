@@ -2,6 +2,9 @@
 # {{ marker }}
 # Client {{ index }}: GSM8K accuracy gate on server {{ server }} (port {{ port }}).
 # Exits 3 when the score is below {{ min_score }}: do not trust perf numbers from this server.
+{% if num_examples %}
+# Smoke subset: {{ num_examples }} questions only (plan's num_examples), not the full gate.
+{% endif %}
 #
 # Needs the server running ({{ starts }}) and sgl-eval installed.
 #   bash {{ self_path }}
@@ -34,6 +37,9 @@ sgl-eval run gsm8k \
     --max-tokens 8192 \
 {% if thinking %}
     --thinking \
+{% endif %}
+{% if num_examples %}
+    --num-examples {{ num_examples }} \
 {% endif %}
     --out-dir "$OUT"
 RC=$?

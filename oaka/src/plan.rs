@@ -117,6 +117,9 @@ pub enum ClientSpec {
         thinking: bool,
         #[serde(default = "default_min_score")]
         min_score: f64,
+        /// Smoke subset: N questions only (sgl-eval --num-examples); default all.
+        #[serde(default)]
+        num_examples: Option<u32>,
     },
     /// InferenceX fixed-sequence-length throughput points.
     #[serde(rename = "fixed-seq")]
@@ -487,9 +490,14 @@ pub fn check_plan(dir: &Path, plan: Plan, lib: &Library, machine: &Machine) -> R
             bail!("{at}: server {:?} is not in the plan", c.server());
         }
         match c {
-            ClientSpec::Gsm8k { min_score, .. } => {
+            ClientSpec::Gsm8k {
+                min_score, num_examples, ..
+            } => {
                 if !(0.0..=1.0).contains(min_score) {
                     bail!("{at}: min_score must be within 0..1");
+                }
+                if *num_examples == Some(0) {
+                    bail!("{at}: num_examples must be positive");
                 }
             }
             ClientSpec::FixedSeq {
