@@ -139,6 +139,39 @@ first three points come from an AITER maintainer's review (2026-12-07).
 - **Draft status means something.** Say in the body why a PR is a draft. Close
   or withdraw a PR only with the user's agreement.
 
+**Review from the project's perspective before filing.** Our own reviews once
+confirmed only our goal (one model, one arch), and maintainers then found bugs
+in other models and modes. Brief reviewers with the diff, not our conclusion,
+and with the target repo's own review guidance:
+
+- SGLang: `.claude/rules/` (for example `modify-component-must-read`,
+  `unit-test-admission`, `no-getattr-defensive`, `kernel-benchmark`), the
+  `.agents/skills/` those rules name (`env-var-conventions`,
+  `large-class-style`, `write-sglang-test`, `kl-consistency-test`), and
+  `docs/docs/developer_guide/` (contribution and quantization guides).
+- AITER: `.claude/skills/review-pr/` (its `prompts/worker.md` checklist),
+  `aiter-op-test`, `aiter-config-shape`, `.github/instructions/` and
+  `CONTRIBUTE.md`.
+
+Every review covers the blast radius: search all callers of each changed field
+or symbol, name the model families and modes that share the touched path, and
+flag any change of default behavior or numerics.
+
+**Validate in proportion, by sampling.** Do not try to cover every arch, model
+and mode; much hardware (MI300, booked MI350, MI450 without upstream CI) is not
+at hand. Instead:
+
+- Run the touched area's registered tests that our hardware can run, plus a
+  few randomly sampled other models, modes or shapes from the blast radius.
+- Prefer one simple check that could fail over many that cannot: a test must
+  fail if the change were reverted, and its reference must not be a twin of the
+  code under test.
+- Where numerics change, add one small accuracy sample that matches the risk
+  (for example, long context for attention numerics). Repeat on/off arms a few
+  times and report the spread.
+- State what was not covered (archs, models, modes) in the body rather than
+  blocking on it; keep the PR a draft while a known gap matters.
+
 ## Credentials
 
 Read credentials from the environment at use, for example `"$GH_TOKEN"`.
