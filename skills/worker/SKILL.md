@@ -4,7 +4,7 @@ description: Runs worker-container development and benchmarks with oaka, includi
 license: "Copyright © Advanced Micro Devices, Inc., or its affiliates. All rights reserved."
 metadata:
   author: akao
-  version: "2.11.1"
+  version: "2.11.2"
   category: development
   tags: ["worker", "sglang", "oaka", "bisect", "benchmark", "profiling", "git"]
 compatibility:
@@ -16,6 +16,11 @@ compatibility:
 The worker runs in an `akao_<name>` container created by `akao init`. Read
 [CLAUDE.md](../../CLAUDE.md) first; its role-selection rules take precedence, and an
 explicit role assignment wins.
+
+Start extra shells non-login (`bash`, `bash -c`), never `bash -l` or `su -`: your
+`~/.bash_profile` clears `~/.aiter ~/.cache ~/.triton ~/.flydsl` at login, under any
+running server or build ([Shells](../../CLAUDE.md#shells-non-login-unless-a-login-is-needed)).
+A controller's `akao open` or resume uses a login shell, so expect cold caches after one.
 
 Work in the controller's numbered task directory, **not** the artifact root above it.
 `$AKAO_ARTIFACT_ROOT` pins the root even when the week changes. In older containers

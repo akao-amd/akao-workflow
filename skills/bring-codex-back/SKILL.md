@@ -27,7 +27,7 @@ Shell failures can come from three separate choices (ww42, 2026-10-10):
 This aligns the stock catalog's tools with the served model. Also check provider
 syntax, deployment-specific tool support, and whether the daemon loaded your edits.
 
-Follow the repo's [role](../../CLAUDE.md#the-two-roles) and
+Follow the repo's [role](../../CLAUDE.md#the-three-roles) and
 [credential](../../CLAUDE.md#credentials) rules. Troubleshooting does not change your
 assigned role or grant control of a user-owned tmux window.
 

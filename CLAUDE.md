@@ -96,6 +96,24 @@ transfer it. Default to source-path-preserving cross-host copies; `akao cp`
 also supports explicit destinations. Copies merge; never delete destination
 content to mirror a source.
 
+## Shells: non-login unless a login is needed
+
+The user's `~/.bash_profile`, on the console and in every worker's home (copied from
+the console's template), clears `~/.aiter ~/.cache ~/.triton ~/.flydsl` at login.
+A login shell started beside running work deletes JIT kernels, compile caches and
+downloaded datasets that a server, a build or another agent is using.
+
+- Start extra shells non-login: `bash` or `bash -c '…'`; in a container,
+  `docker exec … bash -c '…'`. Not `bash -l`, `su -`, `ssh localhost` or an empty
+  tmux window.
+- A tmux window or session given no command starts a login shell. Always give the
+  command: `tmux new-window -n <name> -c <dir> '<agent command>; exec bash'`. The
+  trailing `exec bash` is non-login.
+- Use a login shell only when its profile is needed and nothing in that home is
+  running, for example `akao open`, which needs the gateway key
+  ([The worker's agent](skills/controller/SKILL.md#the-workers-agent)).
+- If a task needs clean caches, the brief says so and names the directories.
+
 ## The repo: `$AKAO_REPO_ROOT`
 
 Tools, skills and utilities share one repository, `akao-amd/akao-workflow`,

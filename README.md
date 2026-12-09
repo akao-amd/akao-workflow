@@ -9,7 +9,7 @@ console**:
   scripts. See the [worker reference](oaka/README.md#workflow).
 
 The controller console is distinct from the remote host, its worker containers and
-the personal Windows Cursor counterpart. [Roles](CLAUDE.md#the-two-roles),
+the personal Windows Cursor counterpart. [Roles](CLAUDE.md#the-three-roles),
 [artifact layout](CLAUDE.md#where-you-are) and
 [local/remote delegation](CLAUDE.md#local-and-remote-agents) have one shared contract
 in `CLAUDE.md`. For code changes, use [DEVELOPMENT.md](DEVELOPMENT.md#build--test);
@@ -319,6 +319,8 @@ console file into the directory as `BRIEF.md`. The final output line is
 opens the worker's `claude` in a new tmux window named `<name>` on the console,
 using the current tmux session or `--session`. It runs
 `docker -H ssh://<nick> exec -it [-w <dir>] akao_<name> bash -lc 'exec claude --add-dir $AKAO_REPO_ROOT'`.
+The login shell loads the gateway key, and the worker's `~/.bash_profile` also clears
+its JIT and compile caches; see [Shells](CLAUDE.md#shells-non-login-unless-a-login-is-needed).
 The window receives the console's `AKAO_CONFIG_ROOT` so Docker's SSH wrapper uses
 the correct SSH configuration.
 
@@ -430,7 +432,7 @@ mkdir -p "$root" && cd "$root"
 claude                               # first message: "You are controller opus1. Load the controller skill."
 ```
 
-The first message assigns the role under [role identification](CLAUDE.md#the-two-roles).
+The first message assigns the role under [role identification](CLAUDE.md#the-three-roles).
 Worker agents open in this console tmux session; see the
 [worker-agent procedure](skills/controller/SKILL.md#the-workers-agent).
 

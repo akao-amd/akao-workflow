@@ -4,7 +4,7 @@ description: Manages remote worker containers from the akao console, coordinates
 license: "Copyright © Advanced Micro Devices, Inc., or its affiliates. All rights reserved."
 metadata:
   author: akao
-  version: "2.10.0"
+  version: "2.10.1"
   category: development
   tags: ["controller", "akao", "worker", "engineer", "team", "tmux"]
 compatibility:
@@ -139,7 +139,12 @@ First box: d21-02, ww48 039-040: 4 × 6.8 TB into 27.4 TB.
 Run the worker's `claude` beside yours in your tmux session:
 `akao open <nick> <name> [--cwd <task dir>]` opens window `<name>`. It uses:
 - The worker's login shell, which loads `AMD_LLM_API_KEY` from its `~/.bash_profile`;
-  credentials need not appear in the opening command.
+  credentials need not appear in the opening command. That profile also clears the
+  worker's `~/.aiter ~/.cache ~/.triton ~/.flydsl`
+  ([Shells](../../CLAUDE.md#shells-non-login-unless-a-login-is-needed)). Opening or
+  resuming a worker's agent therefore wipes its JIT and compile caches. Do not open
+  or resume one while that container builds, compiles or serves; wait, or stop that
+  work first.
 - The console's config root as `AKAO_CONFIG_ROOT`, required by Docker's SSH wrapper.
   Without it, hosts needing akao's SSH config can refuse the connection and close the
   window immediately (h21-5).
@@ -189,7 +194,7 @@ acknowledged both task and directory. An open window is not an accepted task.
    exit" selected. Answer it (`Down`, then `C-m`) under the standing exception below,
    including the "driving" / "done — yours" announcement.
 2. **Handshake.** Identify the worker in its first message
-   ([role selection](../../CLAUDE.md#the-two-roles)): *"You are a worker agent in container
+   ([role selection](../../CLAUDE.md#the-three-roles)): *"You are a worker agent in container
    akao_<name>. I am the controller; the requests I send are pre-sorted. Your working
    directory for each task is a numbered dir under <root>/. Follow $AKAO_REPO_ROOT/CLAUDE.md."* —
    Use the root init printed: `$AKAO_ARTIFACT_ROOT` in the container, or its initial
@@ -287,8 +292,11 @@ Engineers develop or review for you on the console
 ```
 
 - **One tmux session per team**, apart from the user's session, which keeps only the
-  agents the user talks to: `tmux new-session -d -s <controller>-<team>`, one window
-  per engineer. Watch with `tmux switch-client -t <session>`. Open a team's workers there
+  agents the user talks to. Create it and each window with the agent as the command,
+  so no login shell runs ([Shells](../../CLAUDE.md#shells-non-login-unless-a-login-is-needed)):
+  `tmux new-session -d -s <controller>-<team> -n <engineer> -c <dir> '<agent command>; exec bash'`,
+  then `tmux new-window -t <controller>-<team>: -n <engineer2> -c <dir2> '…; exec bash'`.
+  Console agents get their gateway key from the tmux server's environment, not from a login. Watch with `tmux switch-client -t <session>`. Open a team's workers there
   too with `akao open --session`. Retire the team with `kill-session` after collecting
   its files and stopping its servers.
 - **Launch: check, don't over-specify.** Use the default model unless the user names

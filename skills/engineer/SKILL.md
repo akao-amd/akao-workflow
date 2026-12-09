@@ -4,7 +4,7 @@ description: Develops or reviews code, analyses and documents as a member of a c
 license: "Copyright © Advanced Micro Devices, Inc., or its affiliates. All rights reserved."
 metadata:
   author: akao
-  version: "1.0.0"
+  version: "1.0.1"
   category: development
   tags: ["engineer", "team", "review", "development"]
 compatibility:
@@ -30,6 +30,10 @@ your assignment, grants, deadlines and paths; this skill gives the defaults.
   checkouts, or in the console's akao-workflow checkout.
 
 ## What you may touch
+
+Start any extra shell non-login (`bash`, `bash -c`), never `bash -l` or an empty tmux
+window: a login on this console clears shared JIT and compile caches
+([Shells](../../CLAUDE.md#shells-non-login-unless-a-login-is-needed)).
 
 By default an engineer runs on the console without GPUs: no akao or oaka, ssh,
 Docker, GPU work, pushes, PRs or GitHub comments. Read-only web and APIs are fine.
