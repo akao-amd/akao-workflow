@@ -1,12 +1,12 @@
 ---
 name: controller
-description: Manages remote worker containers from the akao console, briefs their agents, transfers artifacts, and records commands. Use when assigned the controller role; launching, refreshing, opening, briefing, or retiring workers; reproducing an InferenceX config with akao mirror; transferring worker results; writing a daily summary; or teaching English from worker logs. Replaces myway and syncer. An explicit role assignment takes precedence over these task triggers.
+description: Manages remote worker containers from the akao console, coordinates teams of engineers, briefs their agents, transfers artifacts, and records commands. Use when assigned the controller role; launching, refreshing, opening, briefing, or retiring workers or engineers; reproducing an InferenceX config with akao mirror; transferring worker results; writing a daily summary; or teaching English from worker logs. Replaces myway and syncer. An explicit role assignment takes precedence over these task triggers.
 license: "Copyright © Advanced Micro Devices, Inc., or its affiliates. All rights reserved."
 metadata:
   author: akao
-  version: "2.9.1"
+  version: "2.10.0"
   category: development
-  tags: ["controller", "akao", "worker", "tmux"]
+  tags: ["controller", "akao", "worker", "engineer", "team", "tmux"]
 compatibility:
   universal: true
 ---
@@ -14,7 +14,9 @@ compatibility:
 # controller
 
 The controller runs on the console, where `akao` runs. It reaches each box's Docker over
-SSH and drives worker containers directly; no intermediary agent runs on the host.
+SSH and drives worker containers directly; no intermediary agent runs on the host. It
+always coordinates: workers and engineers it briefs are its subordinates
+([The three roles](../../CLAUDE.md#the-three-roles)).
 
 Read [CLAUDE.md](../../CLAUDE.md) first. Its role-selection rules take precedence:
 an explicit role assignment wins. The personal Windows Cursor agent is a local
@@ -265,10 +267,50 @@ Include:
   Preserve them in onward requests. Transport changes neither task nor permission.
   Resume a known conversation with its exact `--resume <id>`, not `--continue`.
 
-When the user runs a reviewer (codex), have it review experiment or risky-change briefs
-before work starts. Record the approved version. Reviews caught dead measurement paths
+When a reviewing engineer is available (often Codex), have it review experiment or
+risky-change briefs before work starts. Record the approved version. Reviews caught dead measurement paths
 and incorrect ratio rules (ww43). Progress notes that change no acceptance criterion
 need no review round.
+
+## Engineers: your team
+
+Engineers develop or review for you on the console
+([engineer skill](../engineer/SKILL.md)). A team is one record directory:
+
+```text
+<root>/<NNN>_<team>/
+  BRIEF.md            the current brief; keep every issued version as brief/v<k>.md
+  BOARD.md            yours alone: assignments (owner, write scope), request queue, results
+  requests/ results/ reviews/ questions/   bin/<helper>.sh (team helper scripts)
+  <engineer>/         that engineer's notes only: ACK, STATUS, NOTE
+<root>/repos/<repo>/<team>-<engineer>/    engineers' worktrees, never inside the team dir
+```
+
+- **One tmux session per team**, apart from the user's session, which keeps only the
+  agents the user talks to: `tmux new-session -d -s <controller>-<team>`, one window
+  per engineer. Watch with `tmux switch-client -t <session>`. Open a team's workers there
+  too with `akao open --session`. Retire the team with `kill-session` after collecting
+  its files and stopping its servers.
+- **Launch: check, don't over-specify.** Use the default model unless the user names
+  one; a pinned name once failed at the gateway (ww49 opt_weekend 013). Grant writable
+  directories up front, the team dir plus the engineer's worktrees, so no write waits on
+  an approval prompt (a reviewer stalled repeatedly in ww50). A new session inherits the
+  tmux server's environment, which can be stale (ww48 096): check that the needed
+  variable *names* are set before launch; never put values on a command line. Record
+  the launch command.
+- **The opening message** names `$AKAO_REPO_ROOT/CLAUDE.md`, the engineer role, the
+  brief path and the ping target. An ACK naming the brief version, model and working
+  directory should follow within minutes; without one, look at the window, then relaunch.
+- **Brief**: the user's goal in their words; what to read first; one owner per
+  assignment and its write scope; worktrees; review pairs (prefer the other model
+  family); grants (GPUs or a helper, pushes) or their absence; the clock; deliverables.
+  For a change, issue a new version, keep the old one, and have each engineer name the
+  version it works from.
+- **Liveness**: a missing or late STATUS is a trigger to check the window and its jobs
+  ([Stability first](#stability-first-and-watch-liveness)). Reassign a write scope only
+  after the engineer has handed off or stopped; otherwise give the replacement a new scope.
+- Only you integrate and run shared GPU work, unless the brief grants an engineer its
+  own lane.
 
 ## Experiments
 

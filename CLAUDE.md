@@ -5,9 +5,9 @@ Two Linux CLI tools and the instructions for agents using them:
 `oaka` compiles worker benchmark plans into standalone scripts.
 `AGENTS.md` is a symlink to this file so Claude and Codex share the same guidance.
 
-Every controller and worker reads this file at `$AKAO_REPO_ROOT/CLAUDE.md`,
-then its role skill. Workers start outside the checkout, so their opening brief
-must name this path. Read additional references only as needed:
+Every agent (controller, worker or engineer) reads this file at
+`$AKAO_REPO_ROOT/CLAUDE.md`, then its role skill. Workers and engineers start
+outside the checkout, so their opening brief must name this path. Read additional references only as needed:
 
 - [README.md](README.md): akao commands and controller setup.
 - [oaka/README.md](oaka/README.md): oaka commands, plans, profiles and suites.
@@ -15,26 +15,39 @@ must name this path. Read additional references only as needed:
 - [TEST.md](TEST.md): validation procedures and coverage.
 - [SPEC.md](SPEC.md): intent, decisions and open designs.
 
-## The two roles
+## The three roles
 
-- **Controller:** runs akao on the console, provisions and briefs remote
-  workers, and transfers artifacts. Read
+- **Controller:** works with the user and always coordinates. It runs akao,
+  provisions and briefs workers, launches and briefs engineers, owns its team's
+  assignments, integration and records, and transfers artifacts. It usually runs
+  on the console, but may run anywhere, including a container. Read
   [skills/controller/SKILL.md](skills/controller/SKILL.md).
-- **Worker:** runs tasks in a container named `akao_<name>`, from the
-  controller's ordered requests or directly from the user. Read
-  [skills/worker/SKILL.md](skills/worker/SKILL.md).
+- **Worker:** deploys and runs GPU tasks in a container named `akao_<name>`,
+  usually on a GPU host, from the controller's ordered requests or directly
+  from the user. Read [skills/worker/SKILL.md](skills/worker/SKILL.md).
+- **Engineer:** develops or reviews code, analyses and documents for a
+  controller, in that controller's team record (formerly "developer" or
+  "reviewer"). Read [skills/engineer/SKILL.md](skills/engineer/SKILL.md).
+
+Workers and engineers are subordinates of the controller that briefed them, or
+of the user when the user briefs them directly. A role grants nothing by
+itself beyond its skill's defaults: GPUs, hosts, ssh, Docker, helpers and
+pushes come from the brief's explicit grants.
 
 Identify your role from the first matching signal:
 
 1. The user's explicit role declaration wins. The former “syncer” role is
-   controller. A supplied controller name, or `$AKAO_CONTROLLER`, identifies
-   its record directory.
+   controller; the former team “developer” and “reviewer” are engineers. A
+   supplied controller name, or `$AKAO_CONTROLLER`, identifies its record
+   directory.
 2. An instruction to load the controller skill means controller.
 3. An opening message from a controller naming your `akao_<name>` container
    means worker.
-4. If no signal resolves the role, ask the user before doing anything.
+4. An opening message from a controller naming you as an engineer of its team,
+   with a team record directory, means engineer.
+5. If no signal resolves the role, ask the user before doing anything.
 
-The personal Windows Cursor counterpart is a location, not a third akao role.
+The personal Windows Cursor counterpart is a location, not a fourth akao role.
 It can delegate remote work and service callbacks such as OneDrive requests;
 see [Local and remote agents](#local-and-remote-agents).
 
@@ -50,11 +63,14 @@ An agent's **artifact root** holds its numbered task directories:
 - A named controller uses `/<year>/<work_week>/controller/<name>/`; an unnamed
   controller uses the week's shared `controller/` directory. Pass a name given
   in the prompt to akao as `AKAO_CONTROLLER=<name>` if not already set.
+- An engineer works in its directory of the controller's team record,
+  `<controller root>/<NNN>_<team>/<engineer>/`; its brief names it.
 - `akao init` pins a worker's root; a controller may also receive an explicit root.
 
 ```text
 /<year>/<work_week>/<container_name>/<NNNN>_<description>/  worker task
 /<year>/<work_week>/controller/<name>/<NNN>_<description>.sh  named controller record
+/<year>/<work_week>/controller/<name>/<NNN>_<team>/<engineer>/ engineer's notes
 /<year>/<work_week>/controller/<NNN>_<description>.sh         unnamed controller record
 /<year>/<work_week>/local/<NNN>_<description>.sh              local serving record
 
@@ -103,6 +119,9 @@ explicitly requested branch/PR workflow instead when the user specifies one.
 
 - **Controller:** commit in the console checkout; its post-commit hook builds
   the tools. Push only when the user asks.
+- **Engineer:** commit in your own worktree or clone, never in the console
+  checkout another agent uses. Hand over `git format-patch` output in your
+  directory for the controller to review and apply.
 - **Worker:** commit in your clone, then report which delivery path you used:
   - If the user requests a push and GitHub is reachable, rebase onto
     `origin/main` and push fast-forward only, never force. Follow the worker
@@ -195,7 +214,7 @@ the disk for them.
 
 ## Local and remote agents
 
-This shared contract applies to both roles; role skills add their procedures.
+This shared contract applies to every role; role skills add their procedures.
 The canonical bridge manual is `nocopy/cursor_with_remote_agent/SKILL.md`.
 Its `scripts/cwra.py` provides outbound `ask`, `agents`/`discover` (target
 inspection), `mcp` and `serve <subcommand>`. Its standalone Python 3.10+ stdlib callback client is

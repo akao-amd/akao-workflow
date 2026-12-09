@@ -422,6 +422,29 @@ invariants in [DEVELOPMENT.md](DEVELOPMENT.md), and test procedures in [TEST.md]
   controller/worker containers. A GitHub token once entered in a command was saved as
   plain text in `.claude/settings.local.json`; `.claude/` is now git-ignored.
 
+## Decisions on roles (ww50)
+
+- **Three roles: controller, worker, engineer** (user, 2026-12-09).  The controller always
+  coordinates; workers and engineers are subordinates of the controller that briefed them.
+  Why: from ww48 to ww50, ten team briefs had a controller coordinating two to five console
+  agents (Claude and Codex), each in its own tmux window, as "developers" and "reviewers".
+  The briefs repeated the same structure (owner per assignment, review ring, requests and
+  results, board, check-in clock, pings, rules), but no skill defined it. Engineer replaces
+  developer and reviewer: the same agent often does both.
+- **Roles are not named by location.** "Local" and "remote" mean different things from
+  different points of view: the Cursor bridge calls a console controller a remote agent;
+  the user's local agents serve controllers over reverse tunnels; controllers also run in
+  containers. A worker is defined by GPU and task deployment, not by where it runs.
+- **No new word for the coordinator.** "Controller" already appears in tools, paths,
+  environment variables and hundreds of records. Renaming would break the archive's
+  continuity, and a made-up word means nothing to a fresh agent.
+- **A role grants nothing beyond its skill's defaults.** ww50 teams gave engineers their own
+  containers and GPUs through a team helper script, while earlier teams had none. Access
+  follows the brief's explicit grants.
+- **One tmux session per team, apart from the user's session.** Why: the user's session
+  stays for the agents the user talks to; subordinates avoid synchronized input and
+  accidental typing, and a team retires as one session.
+
 ## Open designs
 
 - **Recover profiles saved before the library moved into the repo.** Old
