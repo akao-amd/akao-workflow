@@ -255,10 +255,14 @@ the disk for them.
 ## Local and remote agents
 
 This shared contract applies to every role; role skills add their procedures.
-The canonical bridge manual is `nocopy/cursor_with_remote_agent/SKILL.md`.
-Its `scripts/cwra.py` provides outbound `ask`, `agents`/`discover` (target
-inspection), `mcp` and `serve <subcommand>`. Its standalone Python 3.10+ stdlib callback client is
-distributed here as `utils/local_agent.py`.
+The bridge's own manual, `nocopy/cursor_with_remote_agent/SKILL.md`, lives in
+the local bridge's checkout on the personal Windows machine, not on the console
+or in workers; remote agents do not need it. Its `scripts/cwra.py` provides
+outbound `ask`, `agents`/`discover` (target inspection), `mcp` and
+`serve <subcommand>`. Remote agents need only this section and the standalone
+Python 3.10+ stdlib callback client, distributed here as `utils/local_agent.py`.
+On the console, each bridge handoff is a directory
+`/root/.config/cwra/<port>/` holding `local_agent.py`, `auth.env` and `token`.
 
 ### Delegation and conversations
 

@@ -354,8 +354,8 @@ print-mode work and service reverse callbacks; it is not another akao role.
 Authorization, exact targets and sessions, callbacks and credential handling
 follow the [shared local/remote contract](CLAUDE.md#local-and-remote-agents).
 
-The sibling checkout's `nocopy/cursor_with_remote_agent/SKILL.md` is the canonical
-bridge manual. Its `scripts/cwra.py` provides `ask`, `agents`, `mcp` and
+The local bridge checkout's `nocopy/cursor_with_remote_agent/SKILL.md` (on the
+personal Windows machine, not on this console) is the canonical bridge manual. Its `scripts/cwra.py` provides `ask`, `agents`, `mcp` and
 `serve <subcommand>` (including start, inbox, claim, progress and finish).
 Its `scripts/local_agent.py` is distributed here as `utils/local_agent.py`,
 a Python 3.10+, stdlib-only callback client. `akao init` delivers committed
