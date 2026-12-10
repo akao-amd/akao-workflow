@@ -48,7 +48,7 @@ The user's journal (akao-amd/script-journal) keeps task dirs under your artifact
 
 | What | Where |
 |---|---|
-| Readable files: `.md` `.sh` `.py` `.patch` `.toml` `.log` `.err` `.txt`; oaka `.csv`/`.json` results and `.trace.json.gz` GPU traces | Task dir `<NNNN>_<desc>/` |
+| Readable files: `.md` `.html` `.sh` `.py` `.patch` `.toml` `.log` `.err` `.txt`; oaka `.csv`/`.json` results and `.trace.json.gz` GPU traces | Task dir `<NNNN>_<desc>/` |
 | Checkouts: clones, `git worktree`, unpacked source tarballs | `<root>/repos/<repo>/<purpose>` |
 | Binaries: kernels (`.hsaco`, `.co`, `.cubin`), compiled tools/tests, `.so`, `.o`, wheels | `<root>/bin/<name>/<task>/...`; `<name>` is the container name, with descriptive subdirectories |
 | Other data: archives, core/memory dumps, images, compile caches, other binary data | `<root>/misc/<task>/...`; oaka places server compile caches there |

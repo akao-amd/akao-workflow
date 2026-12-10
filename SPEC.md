@@ -327,7 +327,7 @@ invariants in [DEVELOPMENT.md](DEVELOPMENT.md), and test procedures in [TEST.md]
   records together in the journal and searchable with `controller/{,*/}`. Names are plain
   path components, not all digits, to distinguish them from record numbers.
 - **An artifact root is sorted by kind (ww44).** Task directories hold readable artifacts
-  (`.md`, `.sh`, `.py`, `.patch`, `.toml`, `.log`, `.err`, `.txt`, oaka `.csv`/`.json`
+  (`.md`, `.html`, `.sh`, `.py`, `.patch`, `.toml`, `.log`, `.err`, `.txt`, oaka `.csv`/`.json`
   results, and `.trace.json.gz` GPU traces as logs); checkouts use
   `<root>/repos/<repo>/<purpose>`, kept binaries use `<root>/bin/<name>/...`, and other
   material uses `<root>/misc/`. Why: akao-amd/script-journal keeps task directories;
@@ -463,6 +463,10 @@ invariants in [DEVELOPMENT.md](DEVELOPMENT.md), and test procedures in [TEST.md]
 - **One route to the laptop: git.** Controllers commit only under `2026/ledger/` in a sparse
   clone at `/root/script-journal` (user's choice) and push daily; the laptop pulls before a
   bump. Why: rsync and git delivering the same files would conflict; disjoint paths rebase cleanly.
+- **Self-contained `.html` reports are journal artifacts** (12-10, user: "augment akao-workflow so that html can be
+  checked in"). Why: per-kernel tables and charts read better in a browser than in Markdown. One file with inline
+  CSS/SVG and no fetched scripts, fonts or images keeps it readable offline, reviewable as text and safe to share;
+  the journal's `.gitignore` tracks `*.html` from script-journal's commit of the same day.
 - **The journal excludes `repos/`, `bin/` and `misc/`** (script-journal b640ff0, 1750a63). The
   controller named `misc` in ww49 is kept, so controllers must not be named `repos`, `bin` or `misc`.
 

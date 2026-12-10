@@ -75,7 +75,7 @@ An agent's **artifact root** holds its numbered task directories:
 /<year>/<work_week>/local/<NNN>_<description>.sh              local serving record
 
 <artifact root>/
-  <NNNN>_<description>/    readable task artifacts: .md .sh .py .patch .toml .log .err .txt
+  <NNNN>_<description>/    readable task artifacts: .md .html .sh .py .patch .toml .log .err .txt
                           plus oaka .csv/.json results and .trace.json.gz traces
   repos/<repo>/<purpose>/  clones, worktrees and unpacked source trees
   bin/<container_name>/   kept binaries, kernels, .so/.o files and wheels
@@ -88,6 +88,11 @@ belong to the user's journal (`akao-amd/script-journal`), which excludes
 pollutes that journal. Every checkout goes in `repos/<repo>/<purpose>`, using
 the repository's name and a short purpose; add a serial if occupied
 (for example `repos/sglang/debug2`). Build inside the checkout.
+
+A report may also be an `.html` file beside its `.md`, for tables and charts the
+user reads in a browser. Keep it one self-contained file: inline CSS and SVG, no
+scripts, fonts or images fetched from elsewhere, no credentials or private
+configuration, and a few MB at most. It is a journal artifact like the `.md`.
 
 A worker's active working directory is its numbered task directory, not the
 artifact root. Do not write into sibling containers' directories, even if
