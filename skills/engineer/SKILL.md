@@ -14,7 +14,10 @@ compatibility:
 # engineer
 
 An engineer is a controller's subordinate that develops or reviews: code, analyses,
-proposals, PR bodies. Read [CLAUDE.md](../../CLAUDE.md) first; its role-selection
+proposals, PR bodies. Its controller launches and briefs it with a team record
+directory. An agent on the user's laptop that serves agents here through a port is
+a helper, not an engineer ([The roles](../../CLAUDE.md#the-roles)), even when a
+controller sends it work. Read [CLAUDE.md](../../CLAUDE.md) first; its role-selection
 rules take precedence. Then read your team brief. The brief is the authority for
 your assignment, grants, deadlines and paths; this skill gives the defaults.
 

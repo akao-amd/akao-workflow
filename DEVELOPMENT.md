@@ -97,7 +97,7 @@ utils/
   install_gh.sh    GitHub CLI setup
   ssh              PATH wrapper for Docker's SSH transport
   deploy.sh        new-host NVMe/RAID0, Docker/containerd and model setup
-  local_agent.py   standalone local-Cursor callback client
+  local_agent.py   standalone client for callbacks to the laptop's helper
   controller/Dockerfile  controller base image
 skills/            role manuals and bring-codex-back troubleshooting
 akao/tests/        CLI integration tests against stand-ins

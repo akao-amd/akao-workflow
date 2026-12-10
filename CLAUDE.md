@@ -15,7 +15,7 @@ outside the checkout, so their opening brief must name this path. Read additiona
 - [TEST.md](TEST.md): validation procedures and coverage.
 - [SPEC.md](SPEC.md): intent, decisions and open designs.
 
-## The three roles
+## The roles
 
 - **Controller:** works with the user and always coordinates. It runs akao,
   provisions and briefs workers, launches and briefs engineers, owns its team's
@@ -28,11 +28,17 @@ outside the checkout, so their opening brief must name this path. Read additiona
 - **Engineer:** develops or reviews code, analyses and documents for a
   controller, in that controller's team record (formerly "developer" or
   "reviewer"). Read [skills/engineer/SKILL.md](skills/engineer/SKILL.md).
+- **Helper:** an agent on the user's laptop (the personal Windows Cursor) that
+  serves agents here through a reverse-tunnelled port, `127.0.0.1:<port>` on
+  the named host, for work only the laptop can do, such as OneDrive. A helper
+  exists only there: an agent elsewhere is never a helper, and a helper is
+  never an engineer. It follows its bridge manual, not a role skill; see
+  [Local and remote agents](#local-and-remote-agents).
 
 Workers and engineers are subordinates of the controller that briefed them, or
-of the user when the user briefs them directly. A role grants nothing by
-itself beyond its skill's defaults: GPUs, hosts, ssh, Docker, helpers and
-pushes come from the brief's explicit grants.
+of the user when the user briefs them directly. A helper answers to the user.
+A role grants nothing by itself beyond its skill's defaults: GPUs, hosts, ssh,
+Docker, helper scripts and pushes come from the brief's explicit grants.
 
 Identify your role from the first matching signal:
 
@@ -45,11 +51,11 @@ Identify your role from the first matching signal:
    means worker.
 4. An opening message from a controller naming you as an engineer of its team,
    with a team record directory, means engineer.
-5. If no signal resolves the role, ask the user before doing anything.
+5. Running on the user's laptop and serving a port on a remote host means helper.
+6. If no signal resolves the role, ask the user before doing anything.
 
-The personal Windows Cursor counterpart is a location, not a fourth akao role.
-It can delegate remote work and service callbacks such as OneDrive requests;
-see [Local and remote agents](#local-and-remote-agents).
+The laptop's Cursor may also start headless work here; the agent it addresses
+takes the role its request assigns (controller or worker), not helper.
 
 ## Where you are
 
@@ -260,6 +266,8 @@ the disk for them.
 ## Local and remote agents
 
 This shared contract applies to every role; role skills add their procedures.
+The local side is the user's laptop: its Cursor delegates work here, and its
+helper services callbacks.
 The bridge's own manual, `nocopy/cursor_with_remote_agent/SKILL.md`, lives in
 the local bridge's checkout on the personal Windows machine, not on the console
 or in workers; remote agents do not need it. Its `scripts/cwra.py` provides
@@ -285,14 +293,14 @@ On the console, each bridge handoff is a directory
   conversation. The local bridge's explicit `--session SID` maps to Claude's
   `--resume`; choose `--session SID` or `--fresh` for each akao delegation.
 
-### Callbacks to the local agent
+### Callbacks to the helper
 
-A reverse-tunnelled mailbox may listen at `127.0.0.1:<port>` on the named host.
-The pipe carries ordinary-language jobs; it does not interpret destinations
-or perform work. Include every file, destination, rename, link and requested
-action, plus origin host, container, task/cwd and conversation ID in `--who`
-or the request. Use only the supplied endpoint/auth path; report its absence
-rather than inventing another route.
+The helper's reverse-tunnelled mailbox may listen at `127.0.0.1:<port>` on the
+named host. The pipe only carries ordinary-language jobs; the helper on the
+laptop interprets and performs them. Include every file, destination, rename,
+link and requested action, plus origin host, container, task/cwd and
+conversation ID in `--who` or the request. Use only the supplied endpoint/auth
+path; report its absence rather than inventing another route.
 
 The local bridge's `handoff --host H --container C --directory DIR` delivers
 `local_agent.py`, `auth.env` and token-only `token` into that **exact container**.
@@ -316,11 +324,11 @@ MCP uses `python3 "$AKAO_REPO_ROOT/utils/local_agent.py" mcp` with
 the same environment.
 
 **Prevent callback deadlock:** if this remote turn is awaited by the same
-local chat that must service the callback, post with `--no-wait`
-(MCP `wait: false`), return the job ID and end the remote turn. The local chat
+laptop chat that must act as the helper, post with `--no-wait`
+(MCP `wait: false`), return the job ID and end the remote turn. That chat
 claims, progresses and finishes the job with `ok` or `fail`, then resumes
 the exact remote session with the result. A caller may wait only when an
-independent local agent is actively servicing the mailbox.
+independent helper is actively servicing the mailbox.
 
 `ping` proves transport, not active servicing. Only terminal `ok` is success;
 `fail` is failure, while pending, running and timeouts are not success.

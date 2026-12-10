@@ -9,7 +9,8 @@ console**:
   scripts. See the [worker reference](oaka/README.md#workflow).
 
 The controller console is distinct from the remote host, its worker containers and
-the personal Windows Cursor counterpart. [Roles](CLAUDE.md#the-three-roles),
+the user's laptop, whose helper serves callbacks through a tunnelled port.
+[Roles](CLAUDE.md#the-roles),
 [artifact layout](CLAUDE.md#where-you-are) and
 [local/remote delegation](CLAUDE.md#local-and-remote-agents) have one shared contract
 in `CLAUDE.md`. For code changes, use [DEVELOPMENT.md](DEVELOPMENT.md#build--test);
@@ -350,7 +351,8 @@ tmux may retain a dead pane.
 ## Local Cursor and remote agents
 
 The personal Windows Cursor counterpart can initiate headless SSH/Docker
-print-mode work and service reverse callbacks; it is not another akao role.
+print-mode work. The agent that services reverse callbacks through its tunnelled
+port is the [helper](CLAUDE.md#the-roles), a role that exists only on the laptop.
 Authorization, exact targets and sessions, callbacks and credential handling
 follow the [shared local/remote contract](CLAUDE.md#local-and-remote-agents).
 
@@ -437,7 +439,7 @@ mkdir -p "$root" && cd "$root"
 claude                               # first message: "You are controller opus1. Load the controller skill."
 ```
 
-The first message assigns the role under [role identification](CLAUDE.md#the-three-roles).
+The first message assigns the role under [role identification](CLAUDE.md#the-roles).
 Worker agents open in this console tmux session; see the
 [worker-agent procedure](skills/controller/SKILL.md#the-workers-agent).
 

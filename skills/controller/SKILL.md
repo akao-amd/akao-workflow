@@ -16,11 +16,13 @@ compatibility:
 The controller runs on the console, where `akao` runs. It reaches each box's Docker over
 SSH and drives worker containers directly; no intermediary agent runs on the host. It
 always coordinates: workers and engineers it briefs are its subordinates
-([The three roles](../../CLAUDE.md#the-three-roles)).
+([The roles](../../CLAUDE.md#the-roles)).
 
 Read [CLAUDE.md](../../CLAUDE.md) first. Its role-selection rules take precedence:
-an explicit role assignment wins. The personal Windows Cursor agent is a local
-counterpart, not a third role. Its delegations and callbacks follow
+an explicit role assignment wins. The agent on the user's laptop that services
+callbacks through a port is a helper, never an engineer or a member of your team: you
+send it jobs through the mailbox, you do not brief it. Delegations from the laptop and
+callbacks to the helper follow
 [Local and remote agents](../../CLAUDE.md#local-and-remote-agents); changing location
 does not expand a grant or require renewed approval for already-authorized work.
 
@@ -194,7 +196,7 @@ acknowledged both task and directory. An open window is not an accepted task.
    exit" selected. Answer it (`Down`, then `C-m`) under the standing exception below,
    including the "driving" / "done — yours" announcement.
 2. **Handshake.** Identify the worker in its first message
-   ([role selection](../../CLAUDE.md#the-three-roles)): *"You are a worker agent in container
+   ([role selection](../../CLAUDE.md#the-roles)): *"You are a worker agent in container
    akao_<name>. I am the controller; the requests I send are pre-sorted. Your working
    directory for each task is a numbered dir under <root>/. Follow $AKAO_REPO_ROOT/CLAUDE.md."* —
    Use the root init printed: `$AKAO_ARTIFACT_ROOT` in the container, or its initial
@@ -311,7 +313,7 @@ Engineers develop or review for you on the console
   directory should follow within minutes; without one, look at the window, then relaunch.
 - **Brief**: the user's goal in their words; what to read first; one owner per
   assignment and its write scope; worktrees; review pairs (prefer the other model
-  family); grants (GPUs or a helper, pushes) or their absence; the clock; deliverables.
+  family); grants (GPUs or a helper script, pushes) or their absence; the clock; deliverables.
   For a change, issue a new version, keep the old one, and have each engineer name the
   version it works from.
 - **Liveness**: a missing or late STATUS is a trigger to check the window and its jobs
@@ -391,7 +393,7 @@ On this console, root `claude` refused `--dangerously-skip-permissions`;
 
 For personal-Windows work such as OneDrive, use the supplied mailbox and
 `utils/local_agent.py` under the [shared callback contract](../../CLAUDE.md#local-and-remote-agents).
-Have local Cursor deliver all three files into each recipient's **exact container**:
+Have the laptop's bridge deliver all three files into each recipient's **exact container**:
 `local_agent.py`, `auth.env`, and the separate token-only file. Your private controller
 path is not automatically visible to workers.
 
@@ -401,15 +403,16 @@ Use only the supplied endpoint/auth path. If unavailable, report it; do not choo
 different route. Follow [Credentials](../../CLAUDE.md#credentials): pass paths, never
 literal secrets. Keep the job ID, origin host/container/task/session, and result together.
 
-If local Cursor awaits your headless turn, post with `--no-wait` (MCP `wait: false`),
-return the job ID, and end the turn so it can service the request. It then resumes
+If the laptop chat that acts as the helper awaits your headless turn, post with
+`--no-wait` (MCP `wait: false`), return the job ID, and end the turn so it can service
+the request. It then resumes
 your exact session with `--resume <exact-id>`. An interactive/autonomous caller may
-wait only when an independent local agent is actively servicing the mailbox.
+wait only when an independent helper is actively servicing the mailbox.
 
 `ping` proves connectivity, not servicing. Only terminal `ok` means success; `fail`
 means failure, and pending/running/timeouts are not success. Inspect an interrupted
 or timed-out mutating job by its saved ID before retrying; never blindly repost it.
-A callback gives the local counterpart no ownership of the user's tmux window.
+A callback gives the helper no ownership of the user's tmux window.
 
 ## The day's summary
 

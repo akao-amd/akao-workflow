@@ -115,10 +115,16 @@ Git/docker-style subcommands; the console reaches a worker through SSH to its ho
 The shared contract lives in [CLAUDE.md, "Local and remote agents"](CLAUDE.md#local-and-remote-agents);
 role skills keep only role-specific practice.
 
-- **Location is not a role or a permission boundary.** The personal Windows Cursor
-  counterpart may initiate remote controller/worker work and service callbacks. Existing
-  scoped grants travel with the task; transport grants nothing new and adds no approval
-  gate. Why: relocating authorized work must not silently broaden or block it.
+- **Location is not a permission boundary; one role is bound to it.** The personal
+  Windows Cursor counterpart may initiate remote controller/worker work. Existing scoped
+  grants travel with the task; transport grants nothing new and adds no approval gate.
+  Why: relocating authorized work must not silently broaden or block it.
+- **The helper (2026-12-10, the user's decision).** An agent on the user's laptop that
+  serves agents here through a reverse-tunnelled port is a helper, a fourth role; it is
+  not an engineer. Only that agent can be a helper. It answers to the user, follows the
+  bridge manual and is sent jobs, not briefs. Why: the user: "an agent on my laptop
+  offering service through a port here is not a engineer, but a helper"; engineers are
+  console agents in a controller's team record, briefed and integrated by it.
 - **A target and a conversation are explicit.** Headless SSH/docker print-mode work
   names host, container and cwd; continuity uses an exact session ID with `--resume`.
   It does not substitute a same-host target or the latest conversation, and never writes
@@ -433,8 +439,9 @@ invariants in [DEVELOPMENT.md](DEVELOPMENT.md), and test procedures in [TEST.md]
   developer and reviewer: the same agent often does both.
 - **Roles are not named by location.** "Local" and "remote" mean different things from
   different points of view: the Cursor bridge calls a console controller a remote agent;
-  the user's local agents serve controllers over reverse tunnels; controllers also run in
-  containers. A worker is defined by GPU and task deployment, not by where it runs.
+  the user's laptop helper serves controllers over a reverse tunnel; controllers also run
+  in containers. A worker is defined by GPU and task deployment, not by where it runs.
+  The helper is the one role defined by place: the laptop, behind a port.
 - **No new word for the coordinator.** "Controller" already appears in tools, paths,
   environment variables and hundreds of records. Renaming would break the archive's
   continuity, and a made-up word means nothing to a fresh agent.

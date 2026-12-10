@@ -27,11 +27,12 @@ Work in the controller's numbered task directory, **not** the artifact root abov
 without it, use the container's initial working directory as the root. `oaka check`
 warns when a plan is outside a numbered task dir.
 
-A headless request from personal Windows Cursor still assigns a controller/worker
-role; the local counterpart is not a third role. Preserve its exact host/container/cwd,
-artifact root, result path and scoped grants. Another target on the same host is not
-a substitute. Transport changes neither authorization nor interactive tmux ownership;
-never run simultaneous writers on one conversation. Resume a known conversation with
+A headless request from the user's laptop (personal Windows Cursor) still assigns a
+controller/worker role; the laptop agent that services callbacks is a helper
+([The roles](../../CLAUDE.md#the-roles)), not your controller. Preserve the request's
+exact host/container/cwd, artifact root, result path and scoped grants. Another target
+on the same host is not a substitute. Transport changes neither authorization nor
+interactive tmux ownership; never run simultaneous writers on one conversation. Resume a known conversation with
 `--resume <exact-id>`, not by naming its ID in prose or using `--continue`.
 
 Unless the request overrides them, source defaults are SGLang `/sgl-workspace/sglang`,
@@ -317,11 +318,12 @@ substituting one. Pass credential paths, never literal secrets in commands, prom
 or artifacts.
 
 Name origin host/container/task/session and every file/destination in the ask.
-Retain the job ID and terminal result in your report. When local Cursor awaits your
-headless turn, use `--no-wait` (MCP `wait: false`), return the ID, and **end the turn**.
+Retain the job ID and terminal result in your report. When the laptop chat that acts
+as the helper awaits your headless turn, use `--no-wait` (MCP `wait: false`), return
+the ID, and **end the turn**.
 It can then service the request and resume you with `--resume <exact-id>`. This handoff
 provides the wake-up required above. Interactive/autonomous callers may wait only if
-an independent local agent is actively servicing the mailbox.
+an independent helper is actively servicing the mailbox.
 
 `ping` proves connectivity, not servicing. Only terminal `ok` is success; `fail` is
 failure, and pending/running/timeouts are not success. After an interrupted or timed-out
