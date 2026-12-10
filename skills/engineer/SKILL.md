@@ -4,7 +4,7 @@ description: Develops or reviews code, analyses and documents as a member of a c
 license: "Copyright © Advanced Micro Devices, Inc., or its affiliates. All rights reserved."
 metadata:
   author: akao
-  version: "1.0.1"
+  version: "1.1.0"
   category: development
   tags: ["engineer", "team", "review", "development"]
 compatibility:
@@ -63,6 +63,10 @@ Follow the brief's clock. Default:
 - **NOTE.md** at the end: what works, numbers with artifact paths, failed attempts
   (what, why, retry condition), what is untested, git state (branch, sha, dirty
   files), next steps. Do not idle after it; say you are done.
+- **READ_LOG.md and CARD.md**, as in
+  [CLAUDE.md](../../CLAUDE.md#knowledge-the-ledger-and-reading-lists): read what your
+  reading list names, log what you opened beyond it and why, and write a card for any
+  result worth remembering beyond the task. Never edit the ledger.
 
 When the brief changes version, read the new version and name it in your next file.
 

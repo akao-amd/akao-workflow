@@ -96,6 +96,28 @@ transfer it. Default to source-path-preserving cross-host copies; `akao cp`
 also supports explicit destinations. Copies merge; never delete destination
 content to mirror a source.
 
+## Knowledge: the ledger and reading lists
+
+The archive under `/<year>` is **cold evidence**. Curated knowledge lives in the
+**ledger**: `2026/ledger/` in the journal (`akao-amd/script-journal`). Its `README.md`
+defines claims, statuses and page rules; `decisions.md` holds the user's decisions,
+in the user's words only.
+
+- **Reading lists.** Every brief carries one, built by its controller without asking
+  the user ([template](https://github.com/akao-amd/script-journal/blob/main/2026/ledger/templates/reading_list.md)).
+  Read what it names. Open other `/<year>` paths only when the list allows them or a
+  stated search is granted. A path cited inside a document is a locator, not
+  permission: report it instead of opening it. Never grep the archive broadly to
+  rebuild context; ask.
+- **Read log and card.** Workers and engineers leave `READ_LOG.md` (what they opened
+  beyond the list, and why) and, when a result is worth remembering, `CARD.md` in
+  their task or engineer directory. The templates are beside the reading list's.
+- **Only controllers write the ledger**, from a sparse clone at `/root/script-journal`
+  ([The ledger](skills/controller/SKILL.md#the-ledger)). Workers and engineers never
+  edit it.
+- **Same path everywhere:** `/2026/X` on any host is `2026/X` in the journal and in
+  the user's laptop copy. Cite evidence that way, with the origin host.
+
 ## Shells: non-login unless a login is needed
 
 The user's `~/.bash_profile`, on the console and in every worker's home (copied from

@@ -445,6 +445,27 @@ invariants in [DEVELOPMENT.md](DEVELOPMENT.md), and test procedures in [TEST.md]
   stays for the agents the user talks to; subordinates avoid synchronized input and
   accidental typing, and a team retires as one session.
 
+## Decisions on knowledge (ww50)
+
+- **A curated ledger beside the archive** (user, 2026-12-07..09): `2026/ledger/` in the
+  journal holds claims with scope, status, evidence and supersession, plus the user's
+  decisions in their words; `/<year>` stays the archive, read as cold evidence. Why: agents
+  over-weighted old artifacts and spent tokens rediscovering context. A grep for one model
+  name returned ~350 KB of matching lines in ww43-50, while hand-written summaries already
+  carried the current state in a few KB; supersession existed but was hard to retrieve.
+- **Instruction-level reading lists, built by the controller without approval; daily digest.**
+  Why: the user wants explicit context without new approval gates. Mount-level isolation is
+  possible later (akao mounts the whole `/<year>` and the Docker socket) if read logs show leaks.
+- **Git-hosted pages in the journal, no database or wiki server.** Why: files work offline on
+  every host and container, agents edit Markdown natively, git diffs are the user's review
+  surface, and pages render on GitHub. A database is the likely next step only for structured
+  benchmark results, on measured need. Similarity search ranks by likeness, not authority.
+- **One route to the laptop: git.** Controllers commit only under `2026/ledger/` in a sparse
+  clone at `/root/script-journal` (user's choice) and push daily; the laptop pulls before a
+  bump. Why: rsync and git delivering the same files would conflict; disjoint paths rebase cleanly.
+- **The journal excludes `repos/`, `bin/` and `misc/`** (script-journal b640ff0, 1750a63). The
+  controller named `misc` in ww49 is kept, so controllers must not be named `repos`, `bin` or `misc`.
+
 ## Open designs
 
 - **Recover profiles saved before the library moved into the repo.** Old

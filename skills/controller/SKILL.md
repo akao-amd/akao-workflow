@@ -1,10 +1,10 @@
 ---
 name: controller
-description: Manages remote worker containers from the akao console, coordinates teams of engineers, briefs their agents, transfers artifacts, and records commands. Use when assigned the controller role; launching, refreshing, opening, briefing, or retiring workers or engineers; reproducing an InferenceX config with akao mirror; transferring worker results; writing a daily summary; or teaching English from worker logs. Replaces myway and syncer. An explicit role assignment takes precedence over these task triggers.
+description: Manages remote worker containers from the akao console, coordinates teams of engineers, briefs their agents with reading lists, maintains the ledger, transfers artifacts, and records commands. Use when assigned the controller role; launching, refreshing, opening, briefing, or retiring workers or engineers; reproducing an InferenceX config with akao mirror; transferring worker results; writing a daily summary; or teaching English from worker logs. Replaces myway and syncer. An explicit role assignment takes precedence over these task triggers.
 license: "Copyright © Advanced Micro Devices, Inc., or its affiliates. All rights reserved."
 metadata:
   author: akao
-  version: "2.10.1"
+  version: "2.11.0"
   category: development
   tags: ["controller", "akao", "worker", "engineer", "team", "tmux"]
 compatibility:
@@ -414,10 +414,46 @@ A callback gives the local counterpart no ownership of the user's tmux window.
 ## The day's summary
 
 When the user closes a day or sprint, write `<root>/NNN_summary_of_<MMDD>.md` (ww43 031,
-056). Include outcomes, numbers and report paths; a worker table (box, GPUs, records,
+056). Its first section is the **ledger digest** ([The ledger](#the-ledger)). Include outcomes, numbers and report paths; a worker table (box, GPUs, records,
 work, final state); incidents; tool commits and push status; open items; and lessons.
 Put stability events before results, with the per-box/mode census above. Append later
 news in a dated "Update" section; do not overwrite the original account.
+
+## The ledger
+
+Curated knowledge for every agent and the user: `2026/ledger/` in the journal
+([CLAUDE.md](../../CLAUDE.md#knowledge-the-ledger-and-reading-lists)). The ledger's own
+`README.md` is the format; read it before your first edit. The user decided (12-07..09):
+you build reading lists without asking, you promote claims, and the user reviews a daily
+digest; the clone lives at `/root/script-journal` and pushes ledger-only commits to `main`
+once a day.
+
+- **Clone, once per home** (sparse and blobless: never check out `2026/ww*` there, or a
+  second, stale archive appears beside the live one):
+  ```bash
+  GIT_SSH_COMMAND="ssh -i $AKAO_REPO_ROOT/.state/.ssh/id_ed25519 -o IdentitiesOnly=yes" \
+    git clone --filter=blob:none --sparse git@github.com:akao-amd/script-journal.git /root/script-journal
+  git -C /root/script-journal sparse-checkout set 2026/ledger
+  ```
+  Use the same `GIT_SSH_COMMAND` for pulls and pushes; never put a token in a remote URL.
+- **Before a brief:** `git pull --rebase`, read `index.md` and the relevant topic page,
+  and write the brief's reading list from `templates/reading_list.md`. Prefer pasting the
+  needed claim excerpts with their IDs and revisions; name the ledger commit. Give
+  workers excerpts, not the ledger: they do not clone it.
+- **After a task:** check each `CARD.md` against its evidence and scope, then promote:
+  - evidence or numbers within an existing claim's scope: commit;
+  - a new claim, a status change or a changed recommendation: commit, and list it in the
+    day's digest for the user;
+  - a decision only in the user's own words, into `decisions.md`.
+
+  One commit per topic update, touching only `2026/ledger/`. Mark corrections with
+  `supersedes`; set `disputed` on a recorded challenge. Add a new topic to `index.md`.
+- **Daily digest and push:** in the day's summary, first section: ledger commits since
+  the last digest (`git log --since=<last> -- 2026/ledger`), what changed per topic, and
+  the questions waiting for the user. Then `git pull --rebase && git push` the ledger
+  commits. Other controllers commit too: pull before you commit and before you push.
+- **Check read logs.** A worker or engineer that opened paths outside its list without a
+  reason is a finding for the digest, not a scolding; fix the list next time.
 
 ## You are also the tools' developer
 

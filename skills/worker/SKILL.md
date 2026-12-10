@@ -4,7 +4,7 @@ description: Runs worker-container development and benchmarks with oaka, includi
 license: "Copyright © Advanced Micro Devices, Inc., or its affiliates. All rights reserved."
 metadata:
   author: akao
-  version: "2.11.2"
+  version: "2.12.0"
   category: development
   tags: ["worker", "sglang", "oaka", "bisect", "benchmark", "profiling", "git"]
 compatibility:
@@ -269,7 +269,15 @@ finished result by 30 minutes (ww49 12-01).
 
 ## Artifacts
 
-Keep enough evidence for another person to understand and rerun the task. Use the
+Keep enough evidence for another person to understand and rerun the task.
+
+- **Reading list, read log and card**
+  ([CLAUDE.md](../../CLAUDE.md#knowledge-the-ledger-and-reading-lists)): read what your
+  brief's reading list names; do not search `/<year>` beyond it unless the brief grants a
+  stated search, and ask when it is insufficient. Leave `READ_LOG.md` in the task dir (what
+  you opened beyond the list, and why). When a result is worth remembering beyond the task
+  (an accepted recipe, a consequential negative result, a corrected assumption, a decision
+  pending with the user), add `CARD.md`; the controller promotes it. Never edit the ledger. Use the
 artifact layout above: task records in the task dir; checkouts, binaries and other
 data in `repos/`, `bin/`, `misc/`. Name files by purpose
 (`probe_kv_cache_dtype.py`, not `test2.py`).
