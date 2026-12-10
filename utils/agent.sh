@@ -390,7 +390,12 @@ setup_codex_config() {
 # always serves <deployment>. Each model needs its own provider, and `model`
 # must equal the last path segment of its provider's base_url; otherwise codex
 # offers tools meant for another model (e.g. picking gpt-6.1-sol with /model on
-# the gpt-5-codex provider breaks every shell command). Switch with --profile.
+# the gpt-5-codex provider breaks every shell command). Switch with --profile;
+# `-m gpt-6.2-sol` alone still reaches the gpt-6.1-sol deployment (12-10).
+#
+# No login shells: the user's ~/.bash_profile clears ~/.aiter ~/.cache ~/.triton
+# ~/.flydsl, which other agents and servers use (CLAUDE.md, "Shells").
+allow_login_shell = false
 
 model = "gpt-6.1-sol"
 model_provider = "gpt61sol_gateway"
@@ -400,6 +405,13 @@ model_catalog_json = "~/.codex/model_catalog.json"
 [model_providers.gpt61sol_gateway]
 name = "AMD LLM Gateway - GPT-6.1-Sol"
 base_url = "https://llm-api.amd.com/openai/gpt-6.1-sol"
+wire_api = "responses"
+query_params = { api-version = "2025-04-01-preview" }
+env_http_headers = { "Ocp-Apim-Subscription-Key" = "AMD_LLM_API_KEY" }
+
+[model_providers.gpt62sol_gateway]
+name = "AMD LLM Gateway - GPT-6.2-Sol"
+base_url = "https://llm-api.amd.com/openai/gpt-6.2-sol"
 wire_api = "responses"
 query_params = { api-version = "2025-04-01-preview" }
 env_http_headers = { "Ocp-Apim-Subscription-Key" = "AMD_LLM_API_KEY" }
@@ -438,13 +450,14 @@ model_provider = "${provider}"
 EOF
     done <<'EOF'
 gpt61sol gpt-6.1-sol gpt61sol_gateway
+gpt62sol gpt-6.2-sol gpt62sol_gateway
 gpt5 gpt-5-codex gpt5_gateway
 o3 o3 amd_gateway
 claude Claude-Sonnet-4 babel_gateway
 gemini gemini-2.5-pro babel_gateway
 EOF
 
-    print_success "Codex config: $HOME/.codex/config.toml, profiles: ~/.codex/{gpt61sol,gpt5,o3,claude,gemini}.config.toml"
+    print_success "Codex config: $HOME/.codex/config.toml, profiles: ~/.codex/{gpt61sol,gpt62sol,gpt5,o3,claude,gemini}.config.toml"
 }
 
 setup_claude_config() {
