@@ -92,7 +92,7 @@ oaka/
   templates/*.j2   embedded Bash/Python templates (minijinja, include_str!)
   bin/             hook-built static binaries, git-ignored
 utils/
-  agent.sh         Claude/Codex setup for the AMD gateway
+  agent.sh         Claude/Codex/grok setup for the AMD gateway
   agent_greenhouse.sh  gateway tunnel/routing for ARM64 GB300 trays
   install_gh.sh    GitHub CLI setup
   ssh              PATH wrapper for Docker's SSH transport

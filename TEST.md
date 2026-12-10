@@ -234,3 +234,21 @@ Run doctors after init and first when diagnosing environmental failures.
 `cargo test` checks doctor behavior through `akao/tests/doctor.rs` and
 `oaka/tests/run_all.rs`. Every new prerequisite (environment variable, path or
 tool) needs a doctor check.
+
+### Agent launchers: `utils/agent.sh`
+
+No automated test covers `agent.sh`; it needs npm, PyPI and the gateway. After
+changing grok's part, check both a fresh and an existing install:
+
+```bash
+H=$(mktemp -d)                    # fresh venv, config and launcher; console's Claude
+HOME=$H AGENT_INSTALL_DIR=/root bash utils/agent.sh --grok-only
+bash utils/agent.sh --grok-only   # existing install: keeps the venv, rewrites the rest
+grok --stop-proxy                 # the next launch starts the proxy with the new config
+grok -p 'Reply with just OK.'
+grok -p "Use the Bash tool to run 'echo grok-tool-ok' and reply with its output." --allowedTools Bash
+GROK_MODEL=grok-4.3 grok -p 'Reply with just OK.'
+```
+
+Expect the answers, one `litellm` process after two simultaneous first launches,
+and neither key in `~/.local/share/grok-proxy/proxy.log`.

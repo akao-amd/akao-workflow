@@ -375,8 +375,13 @@ setup; the [controller skill](skills/controller/SKILL.md) covers operating proce
 **1. Tools.** Install the Docker CLI (remote daemons only; no local daemon required),
 OpenSSH client, git, tmux, Rust to build akao, and the Claude CLI. Static oaka builds
 need `rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl`.
-`utils/agent.sh --yes` installs Claude and adds an `AMD_LLM_API_KEY` placeholder
-to `~/.bash_profile`; supply it under the [credential rules](CLAUDE.md#credentials).
+`utils/agent.sh --yes` installs Claude, Codex and `grok`, and adds an `AMD_LLM_API_KEY`
+placeholder to `~/.bash_profile`. `grok` is Claude Code on xAI Grok (4.7 by default;
+`GROK_MODEL=grok-4.6|grok-4.3`): the gateway serves Grok only as OpenAI chat completions,
+so it starts a local LiteLLM proxy (pinned, in `~/.local/share/grok-proxy`) on
+`127.0.0.1:4141`. Add it to an existing install with `agent.sh --grok-only`;
+init skips `agent.sh` where `claude` exists. Supply the key under the
+[credential rules](CLAUDE.md#credentials).
 `utils/controller/Dockerfile` provides an Ubuntu 24.04 image with these tools
 except Rust and Claude. TODO(user): document how the console container is
 started and whether this deployment needs `gh` for `safe_push.sh` (which runs

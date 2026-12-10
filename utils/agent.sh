@@ -1,6 +1,7 @@
 #!/bin/bash
 #
-# agent.sh - All-in-one setup for Codex CLI and Claude Code via AMD LLM Gateway
+# agent.sh - All-in-one setup for Codex CLI, Claude Code and grok (Claude Code on
+# xAI Grok) via AMD LLM Gateway
 #
 # Combines https://github.com/akao-amd/codex (setup-codex-cli.sh) and
 # https://github.com/akao-amd/claude-code (setup_claude_code.sh), and bootstraps
@@ -9,18 +10,25 @@
 # Usage:
 #   ./agent.sh          # interactive prompts (where applicable)
 #   ./agent.sh --yes    # non-interactive / auto-confirm
+#   ./agent.sh --grok-only   # add or refresh grok beside an existing Claude Code
 #
 
 set -euo pipefail
 
 SCRIPT_NAME="$(basename "${BASH_SOURCE[0]}")"
 AUTO_YES=false
+GROK_ONLY=false
 INSTALL_DIR="${AGENT_INSTALL_DIR:-$HOME}"
 NVM_VERSION="${NVM_VERSION:-v0.40.3}"
 NODE_VERSION="${NODE_VERSION:-22}"
 # @anthropic-ai/claude-code requires Node 22+; NODE_VERSION defaults to 22.
 # ensure_node's legacy checks still accept Node 18+; NODE_MIN_MAJOR is not yet used.
 NODE_MIN_MAJOR=22
+# grok: Claude Code speaks Anthropic /v1/messages, the gateway serves Grok only as OpenAI chat
+# completions; a local LiteLLM proxy translates.  Pinned: a new release is a new proxy to vet.
+GROK_HOME="${GROK_HOME:-$HOME/.local/share/grok-proxy}"
+GROK_LITELLM_VERSION="${GROK_LITELLM_VERSION:-1.113.1}"
+GROK_MODELS="4.7 4.6 4.3"
 
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -35,14 +43,18 @@ print_error()   { echo -e "${RED}[ERROR]${NC} $1"; }
 
 usage() {
     cat <<EOF
-Usage: $SCRIPT_NAME [--yes|-y] [--help|-h]
+Usage: $SCRIPT_NAME [--yes|-y] [--grok-only] [--help|-h]
 
-Installs nvm/Node.js (if needed), Codex CLI, and Claude Code for AMD LLM Gateway.
+Installs nvm/Node.js (if needed), Codex CLI, Claude Code and grok for AMD LLM Gateway.
+--grok-only adds or refreshes only grok (a LiteLLM venv, its config and launcher) where
+Claude Code is already installed.
 
 Environment variables:
   AGENT_INSTALL_DIR   npm install root (default: \$HOME)
   NVM_VERSION         nvm release tag (default: v0.40.3)
   NODE_VERSION        Node major version to install (default: 22, minimum 22)
+  GROK_HOME           grok's proxy venv, config and log (default: ~/.local/share/grok-proxy)
+  GROK_LITELLM_VERSION  LiteLLM release for grok's proxy (default: ${GROK_LITELLM_VERSION})
 EOF
 }
 
@@ -50,6 +62,7 @@ parse_args() {
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --yes|-y) AUTO_YES=true ;;
+            --grok-only) GROK_ONLY=true ;;
             --help|-h) usage; exit 0 ;;
             *) print_error "Unknown option: $1"; usage; exit 1 ;;
         esac
@@ -511,6 +524,157 @@ EOF
     print_success "Launchers: ${bin_dir}/codex, ${bin_dir}/claude"
 }
 
+# grok = Claude Code on xAI Grok.  The gateway serves Grok only as OpenAI chat completions
+# (its Anthropic endpoint answers api_not_supported), so ~/.local/bin/grok starts a LiteLLM
+# proxy on 127.0.0.1 that translates Claude Code's /v1/messages.  Best effort: a failure
+# warns and leaves codex and claude installed.
+setup_grok() {
+    print_info "Setting up grok (Claude Code on Grok via a local LiteLLM proxy)..."
+    local venv="$GROK_HOME/venv" claude_bin="${INSTALL_DIR}/node_modules/.bin/claude"
+    if [[ ! -x "$claude_bin" ]]; then
+        print_warning "grok skipped: Claude Code is not installed at $claude_bin (run without --grok-only)."
+        return 1
+    fi
+    if ! command -v python3 >/dev/null 2>&1; then
+        print_warning "grok skipped: python3 is required for its LiteLLM proxy."
+        return 1
+    fi
+    mkdir -p "$GROK_HOME"
+    if [[ ! -x "$venv/bin/python" ]] && ! python3 -m venv "$venv"; then
+        print_warning "grok skipped: python3 -m venv failed (install python3-venv)."
+        rm -rf "$venv"
+        return 1
+    fi
+    local have
+    # pip show exits 1 when litellm is absent; under pipefail that would end the script.
+    have="$("$venv/bin/python" -m pip show litellm 2>/dev/null | sed -n 's/^Version: //p' || true)"
+    if [[ "$have" != "$GROK_LITELLM_VERSION" ]]; then
+        print_info "Installing litellm[proxy]==${GROK_LITELLM_VERSION} into $venv..."
+        if ! "$venv/bin/python" -m pip install -q --disable-pip-version-check \
+                "litellm[proxy]==${GROK_LITELLM_VERSION}"; then
+            print_warning "grok skipped: installing LiteLLM failed."
+            return 1
+        fi
+    fi
+
+    # No secret here: LiteLLM reads os.environ/AMD_LLM_API_KEY when the proxy starts.
+    # The gateway accepts only Ocp-Apim-Subscription-Key (Bearer and api-key get 401), and
+    # serves Grok on chat completions only, not on the Responses API LiteLLM would pick.
+    {
+        echo "# LiteLLM proxy for ~/.local/bin/grok - written by ${SCRIPT_NAME}."
+        echo "# Anthropic /v1/messages -> AMD LLM Gateway OpenAI chat completions (Grok)."
+        echo "model_list:"
+        local m
+        for m in $GROK_MODELS; do
+            cat <<EOF
+  - model_name: grok-${m}
+    litellm_params:
+      model: openai/Grok-${m}
+      api_base: https://llm-api.amd.com/openai
+      api_key: os.environ/AMD_LLM_API_KEY
+      extra_headers: {Ocp-Apim-Subscription-Key: os.environ/AMD_LLM_API_KEY}
+EOF
+        done
+        cat <<'EOF'
+litellm_settings:
+  drop_params: true
+  use_chat_completions_url_for_anthropic_messages: true
+EOF
+    } > "$GROK_HOME/config.yaml"
+
+    local bin_dir="$HOME/.local/bin" launcher
+    mkdir -p "$bin_dir"
+    # Quoted heredoc; only @NODE_VERSION@ and @CLAUDE_BIN@ are filled in below.
+    launcher="$(cat <<'EOF'
+#!/bin/bash
+# grok - Claude Code on xAI Grok via the AMD LLM Gateway (written by agent.sh).
+# The gateway serves Grok only as OpenAI chat completions, so a local LiteLLM proxy
+# (127.0.0.1:$GROK_PROXY_PORT) translates Claude Code's Anthropic /v1/messages calls.
+# The proxy starts on first use and keeps running; its log is $GROK_HOME/proxy.log.
+#   grok [claude args...]          Grok 4.7 (default)
+#   GROK_MODEL=grok-4.3 grok       another model: grok-4.7, grok-4.6 (vision), grok-4.3
+#   grok --stop-proxy              stop the background proxy
+set -euo pipefail
+GROK_HOME=${GROK_HOME:-$HOME/.local/share/grok-proxy}
+PORT=${GROK_PROXY_PORT:-4141}
+URL="http://127.0.0.1:$PORT"
+PIDFILE="$GROK_HOME/proxy.pid"
+KEYFILE="$GROK_HOME/master_key"   # private local proxy key (0600), not the gateway key
+
+if [[ "${1:-}" == --stop-proxy ]]; then
+  if [[ -s "$PIDFILE" ]] && kill "$(cat "$PIDFILE")" 2>/dev/null; then echo "proxy stopped"; else echo "proxy not running"; fi
+  rm -f "$PIDFILE"; exit 0
+fi
+
+if [[ -z "${AMD_LLM_API_KEY:-}" ]]; then
+  echo "Error: AMD_LLM_API_KEY is not set."
+  echo "Set it with: export AMD_LLM_API_KEY='your-api-key-here'"
+  exit 1
+fi
+
+export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
+if [[ -s "$NVM_DIR/nvm.sh" ]]; then
+  # shellcheck disable=SC1091
+  source "$NVM_DIR/nvm.sh"
+  nvm use @NODE_VERSION@ >/dev/null 2>&1 || true
+fi
+# GB300 trays reach the gateway through the console (agent_greenhouse.sh route); the proxy
+# inherits HTTPS_PROXY, while NO_PROXY keeps Claude Code's calls to 127.0.0.1 direct.
+if [[ -f "$HOME/.local/bin/amd-gateway-route" ]]; then
+  # shellcheck disable=SC1091
+  source "$HOME/.local/bin/amd-gateway-route"
+fi
+
+if [[ ! -s "$KEYFILE" ]]; then
+  (umask 077; echo "sk-$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')" > "$KEYFILE")
+fi
+alive() { curl -fsS -m 3 -o /dev/null "$URL/health/liveliness" 2>/dev/null; }
+if ! alive; then
+  exec 9>"$GROK_HOME/start.lock"
+  flock 9   # concurrent launches start one proxy
+  if ! alive; then
+    [[ -x "$GROK_HOME/venv/bin/litellm" ]] || { echo "Error: LiteLLM missing at $GROK_HOME/venv; run agent.sh --grok-only" >&2; exit 1; }
+    echo "grok: starting LiteLLM proxy on $URL (log: $GROK_HOME/proxy.log)" >&2
+    # setsid: the proxy outlives this session; it reads AMD_LLM_API_KEY from its environment.
+    LITELLM_MASTER_KEY="$(cat "$KEYFILE")" setsid "$GROK_HOME/venv/bin/litellm" \
+      --config "$GROK_HOME/config.yaml" --host 127.0.0.1 --port "$PORT" \
+      >>"$GROK_HOME/proxy.log" 2>&1 < /dev/null 9>&- &
+    echo $! > "$PIDFILE"
+    for _ in $(seq 60); do alive && break; sleep 1; done
+    alive || { echo "Error: proxy did not come up; see $GROK_HOME/proxy.log" >&2; exit 1; }
+  fi
+  exec 9>&-
+fi
+
+MODEL=${GROK_MODEL:-grok-4.7}
+# Override, not default: a parent Claude session exports its own ANTHROPIC_* values.
+# A bearer token, not ANTHROPIC_API_KEY, so Claude Code does not ask to approve a custom key.
+unset ANTHROPIC_CUSTOM_HEADERS ANTHROPIC_API_KEY
+export ANTHROPIC_BASE_URL="$URL"
+export ANTHROPIC_AUTH_TOKEN="$(cat "$KEYFILE")"   # the proxy holds the gateway key
+export ANTHROPIC_MODEL="$MODEL"
+export ANTHROPIC_DEFAULT_OPUS_MODEL="$MODEL"
+export ANTHROPIC_DEFAULT_SONNET_MODEL="$MODEL"
+export ANTHROPIC_DEFAULT_HAIKU_MODEL="grok-4.3"
+export ANTHROPIC_SMALL_FAST_MODEL="grok-4.3"
+export CLAUDE_CODE_SUBAGENT_MODEL="$MODEL"
+export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
+# Claude Code does not know Grok's window (it would assume 200K); gateway values.
+case "$MODEL" in
+  grok-4.7) export CLAUDE_CODE_MAX_CONTEXT_TOKENS=500000 ;;
+  grok-4.6) export CLAUDE_CODE_MAX_CONTEXT_TOKENS=200000 ;;
+  grok-4.3) export CLAUDE_CODE_MAX_CONTEXT_TOKENS=1000000 ;;
+esac
+exec "@CLAUDE_BIN@" "$@"
+EOF
+)"
+    launcher="${launcher//@NODE_VERSION@/${NODE_VERSION}}"
+    launcher="${launcher//@CLAUDE_BIN@/${claude_bin}}"
+    printf '%s\n' "$launcher" > "${bin_dir}/grok"
+    chmod +x "${bin_dir}/grok"
+    print_success "grok: ${bin_dir}/grok (proxy venv, config and log in $GROK_HOME)"
+}
+
 append_line_if_missing() {
     local file="$1"
     local pattern="$2"
@@ -575,7 +739,8 @@ Setup complete.
 Install directory : ${INSTALL_DIR}
 Codex config      : ~/.codex/config.toml
 Claude config     : ~/.claude.json
-Launchers         : ~/.local/bin/codex, ~/.local/bin/claude
+Launchers         : ~/.local/bin/codex, ~/.local/bin/claude, ~/.local/bin/grok
+grok proxy        : ${GROK_HOME} (LiteLLM ${GROK_LITELLM_VERSION}, 127.0.0.1:4141)
 
 Required:
   export AMD_LLM_API_KEY='your-api-key-here'
@@ -586,6 +751,8 @@ Sample commands:
   codex --profile o3
   claude
   claude -p 'summarize this repo'
+  grok                          # Claude Code on Grok 4.7
+  GROK_MODEL=grok-4.3 grok      # or grok-4.6 (image input)
 
 Codex profiles:
   gpt61sol (default), gpt5, o3, claude (Babel @ localhost:5000), gemini (Babel)
@@ -601,6 +768,10 @@ EOF
 
 main() {
     parse_args "$@"
+    if $GROK_ONLY; then
+        setup_grok
+        return
+    fi
     print_banner
 
     print_info "Install directory: ${INSTALL_DIR}"
@@ -619,6 +790,7 @@ main() {
     setup_codex_config
     setup_claude_config
     create_launchers
+    setup_grok || print_warning "grok is not installed; codex and claude are unaffected."
     setup_shell_integration
     print_summary
 }
