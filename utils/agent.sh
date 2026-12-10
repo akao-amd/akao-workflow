@@ -524,6 +524,45 @@ EOF
     print_success "Launchers: ${bin_dir}/codex, ${bin_dir}/claude"
 }
 
+# grok's auto mode.  Claude Code checks auto-mode actions on Anthropic's server, attached to
+# the model request; Grok's requests never reach it, so every Bash call would stop at "Auto
+# mode can't check actions".  Claude Code's sandbox (bubblewrap + socat) runs Bash contained
+# instead (writes only in the working folders, network only to listed domains), and
+# autoAllowBashIfSandboxed lets most of those calls run without the check.  Package downloads
+# (for example `pip download`) and anything that leaves the sandbox still need the check and
+# still ask (tested 12-10, /2026/ww50/controller/001_grok_auto).  Not GitHub by default:
+# GH_TOKEN is in the environment, so an allowed github.com would let a sandboxed `git push`
+# run unchecked.
+# settings.json is written only when missing, so a widened domain list survives a refresh.
+setup_grok_sandbox() {
+    if ! command -v bwrap >/dev/null 2>&1 || ! command -v socat >/dev/null 2>&1; then
+        local sudo=""
+        [[ $(id -u) -eq 0 ]] || sudo="sudo -n"
+        print_info "Installing bubblewrap and socat for grok's sandbox..."
+        if ! { $sudo apt-get install -y -qq bubblewrap socat >/dev/null 2>&1 ||
+               { $sudo apt-get update -qq >/dev/null 2>&1 &&
+                 $sudo apt-get install -y -qq bubblewrap socat >/dev/null 2>&1; }; }; then
+            print_warning "grok: bubblewrap/socat not installed; grok runs without its sandbox, and auto mode stops at each Bash call."
+        fi
+    fi
+    local settings="$GROK_HOME/settings.json"
+    if [[ ! -f "$settings" ]]; then
+        cat > "$settings" <<'EOF'
+{
+  "permissions": { "defaultMode": "auto" },
+  "sandbox": {
+    "enabled": true,
+    "autoAllowBashIfSandboxed": true,
+    "network": { "allowedDomains": ["pypi.org", "files.pythonhosted.org"] }
+  }
+}
+EOF
+        print_success "grok sandbox settings: $settings"
+    else
+        print_info "grok sandbox settings kept: $settings (delete it to regenerate)"
+    fi
+}
+
 # grok = Claude Code on xAI Grok.  The gateway serves Grok only as OpenAI chat completions
 # (its Anthropic endpoint answers api_not_supported), so ~/.local/bin/grok starts a LiteLLM
 # proxy on 127.0.0.1 that translates Claude Code's /v1/messages.  Best effort: a failure
@@ -582,6 +621,8 @@ litellm_settings:
 EOF
     } > "$GROK_HOME/config.yaml"
 
+    setup_grok_sandbox
+
     local bin_dir="$HOME/.local/bin" launcher
     mkdir -p "$bin_dir"
     # Quoted heredoc; only @NODE_VERSION@ and @CLAUDE_BIN@ are filled in below.
@@ -594,6 +635,8 @@ EOF
 #   grok [claude args...]          Grok 4.7 (default)
 #   GROK_MODEL=grok-4.3 grok       another model: grok-4.7, grok-4.6 (vision), grok-4.3
 #   grok --stop-proxy              stop the background proxy
+# It starts in auto mode with Claude Code's sandbox ($GROK_HOME/settings.json): sandboxed Bash
+# runs without asking; actions outside the sandbox still stop, as auto mode's check is server-side.
 set -euo pipefail
 GROK_HOME=${GROK_HOME:-$HOME/.local/share/grok-proxy}
 PORT=${GROK_PROXY_PORT:-4141}
@@ -665,7 +708,7 @@ case "$MODEL" in
   grok-4.6) export CLAUDE_CODE_MAX_CONTEXT_TOKENS=200000 ;;
   grok-4.3) export CLAUDE_CODE_MAX_CONTEXT_TOKENS=1000000 ;;
 esac
-exec "@CLAUDE_BIN@" "$@"
+exec "@CLAUDE_BIN@" --settings "$GROK_HOME/settings.json" "$@"
 EOF
 )"
     launcher="${launcher//@NODE_VERSION@/${NODE_VERSION}}"

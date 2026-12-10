@@ -252,3 +252,9 @@ GROK_MODEL=grok-4.3 grok -p 'Reply with just OK.'
 
 Expect the answers, one `litellm` process after two simultaneous first launches,
 and neither key in `~/.local/share/grok-proxy/proxy.log`.
+
+Then the sandbox, interactively in a scratch folder (`grok`, no flags): it starts in auto
+mode; `python3 -c 'print(2+2)'` runs without a prompt; `echo x > /root/grok_probe.txt`
+fails read-only; `curl https://example.com` is refused by the sandbox (403). A
+"can't check actions" dialog on a plain command means the sandbox is off: check
+`bwrap` and `socat` and the debug log's `sandbox disabled` line.

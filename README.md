@@ -381,7 +381,12 @@ need `rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl`.
 placeholder to `~/.bash_profile`. `grok` is Claude Code on xAI Grok (4.7 by default;
 `GROK_MODEL=grok-4.6|grok-4.3`): the gateway serves Grok only as OpenAI chat completions,
 so it starts a local LiteLLM proxy (pinned, in `~/.local/share/grok-proxy`) on
-`127.0.0.1:4141`. Add it to an existing install with `agent.sh --grok-only`;
+`127.0.0.1:4141`. Auto mode's safety check runs on Anthropic's server and cannot see Grok's
+calls, so `grok` starts in auto mode with Claude Code's sandbox (bubblewrap and socat, which
+`agent.sh` installs): plain commands run unprompted, writing only in the working folders and
+reaching only the domains in `~/.local/share/grok-proxy/settings.json` (PyPI by default, not
+GitHub). Package downloads and anything outside the sandbox still ask.
+Add it to an existing install with `agent.sh --grok-only`;
 init skips `agent.sh` where `claude` exists. Supply the key under the
 [credential rules](CLAUDE.md#credentials).
 `utils/controller/Dockerfile` provides an Ubuntu 24.04 image with these tools
