@@ -322,6 +322,37 @@ Engineers develop or review for you on the console
 - Only you integrate and run shared GPU work, unless the brief grants an engineer its
   own lane.
 
+### Running a team for days
+
+A team run on ticks for days breaks at its seams: approvals, messages, wording and
+schedules. Each rule below cost GPU time once (modelos_research, 12-17..19).
+
+- **Machine-read files are written by a validating helper.** Append approvals, GO lists
+  and pins that a harness parses only through a team script. The script checks each line
+  with the consumer's own parser and refuses empty digests and free-text ids. Never hand-append:
+  four hand-written approval lines went wrong (three empty digests, one free-text id), and
+  the last one cost a GPU window.
+- **Number messages; store the read position when you read.** The team's ping helper
+  stamps each message to you with a sequence number. Every tick, list the unacknowledged
+  numbers and acknowledge them once handled. Save the inbox's line count at the moment you
+  read it, not when you write your notes: a position taken at write time skipped two
+  messages and lost a 45-minute GPU window.
+- **Grant recurring permissions once, in writing.** When the same request keeps coming
+  (removing one's own stale files by literal path, rerunning an unchanged rehearsal),
+  grant it on the board with its scope and date, so that engineers stop waiting for it.
+- **Say who writes.** For a record only you write (the ledger, a research repository,
+  approvals), ask for the content ("send me the row"), never "add it to X". If your
+  wording led an engineer to edit it anyway, revert, recommit it yourself, and tell them
+  the wording was yours.
+- **One holder per capability; GPU windows get slack.** Each GPU lane, port and timed
+  window has one named holder. Leave cleanup time between windows, and run no CPU test
+  suites or other measurements on that host during a timed GPU window.
+- **Give reviews the GPU order.** Kits took 3–6 review rounds while their GPU windows
+  took 1–15 minutes. Tell reviewers which kits come first, in the order of the GPU queue.
+- **Log your own slips.** Record each process error you make, with its cost and fix, in
+  your record and in the day's summary beside the engineers' results. Turn a repeated slip
+  into a tool or a rule here. The user reads these to judge alignment.
+
 ## Experiments
 
 - **Choose the box first; compare within it.** Hold box, device, image, trees, env, model
@@ -333,6 +364,31 @@ Engineers develop or review for you on the console
   one arm per device, a Latin square and a drift control yielded ~1% spreads in an hour
   (052). On one device, use adjacent A/B/A brackets; a small effect must exceed A-to-A
   drift (080). Report regressions, including TTFT and other points, beside gains.
+
+Kits, gates and claims. These rules bind engineers and workers too; their skills link here.
+Each comes from a review finding or a lost GPU window (modelos_research, 12-16..18):
+
+- **Pre-register gates on declared invariants.** Write the pass/fail rule before the run,
+  from the property claimed (equal bytes, no lost lines), not by copying the control arm's
+  numbers. Changing a gate after seeing results is an amendment. It needs a reviewer's
+  approval and must ship with negative controls showing that the amended gate still fails
+  known-bad inputs. Keep the original verdict on record and disclose the amendment in
+  every report that uses it.
+- **Identify by content.** Pin binaries, models, kernels and scripts by digest. Paths,
+  names, sonames, handle numbers and version strings only locate them. Check that the bytes
+  that execute are the pinned ones: a kit that verified a path and then reopened or
+  imported it ran unpinned code (five gaps in five review rounds).
+- **Rehearse on real output from the same build.** Before a GPU window, run the scorer on
+  a real archive from the same producer build. A predicate tested only on synthetic
+  fixtures checked for 1 operation per window; all 10,643 real windows had 2.
+- **Label each claim.** Mark measured vs speculation. Mark as-run (arms did unequal work, so
+  the delta is descriptive) vs qualified. Mark mechanism A/B (the same work under a locked
+  schedule) vs policy A/B (the same request trace, scored end to end). A whole-run A/B
+  cannot resolve effects below its run-to-run spread. Profilers inflate what they
+  measure: `perf record` on a VM added 221 % host cycles. Keep profiled evidence
+  apart from performance evidence.
+- **Changed output bytes mean a numerics change.** Gate it on accuracy before it becomes
+  a default; equal speed is not enough.
 
 ## When things go wrong
 

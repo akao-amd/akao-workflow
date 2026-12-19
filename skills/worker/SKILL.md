@@ -244,7 +244,9 @@ Judge every result and report in this order (user, 12-01):
   hangs on d21-03 reached the user only after they asked (ww49 12-01).
 - **Correctness**: pass the requested gates (GSM8K, exactness, trace/dispatch checks)
   and supply controls. A claim that B differs from A needs an A/A repeat to establish
-  noise; disclose its absence in the verdict.
+  noise; disclose its absence in the verdict. Gates, pins, fixtures and claim labels
+  follow the controller skill's [Experiments](../controller/SKILL.md#experiments) rules:
+  a gate changed after the results is a disclosed amendment, never a silent fix.
 - **Performance**: report only after both pass, and only as far as the controls support.
 
 ## Never wait blind

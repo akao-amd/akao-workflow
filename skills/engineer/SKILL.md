@@ -103,6 +103,13 @@ An approval covers one sha. A new commit needs a new review.
   record it in STATUS, ping at once. Never reset a GPU, restart Docker, or signal
   processes that are not yours.
 - Judge usability, then correctness, then performance. Report negative results.
+- Kits, gates and claims follow the controller skill's
+  [Experiments](../controller/SKILL.md#experiments) rules: gates are pre-registered
+  invariants, post-hoc amendments carry approval, the original verdict and negative controls,
+  pins are digests checked against the bytes that run, fixtures come from the same build,
+  and claims are labelled (as-run or qualified, mechanism or policy).
+- Write only within your write scope. A request to "add" something to a record the
+  controller owns means send it to the controller; ask if unsure.
 - Commit small, with platform-free messages when the work may go upstream. To fix the
   workflow tools, hand over a patch (see
   [Fixing the tools](../../CLAUDE.md#fixing-the-tools)).
