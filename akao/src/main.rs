@@ -5,6 +5,7 @@ mod exec;
 mod init;
 mod mirror;
 mod open;
+mod record;
 mod rm;
 mod state;
 mod task;
@@ -169,6 +170,30 @@ enum Cmd {
         #[command(flatten)]
         flags: InitFlags,
     },
+    /// Write your next record <root>/NNN_<desc>.sh, print its path, and optionally run it
+    ///
+    /// <root> is your artifact root (`akao config ls`).  NNN is one past the highest NNN_ entry
+    /// there, allocated under a lock.  The file states why, stops at the first failure
+    /// (`set -eo pipefail`) and copies its output to NNN_<desc>.log.  The command comes after
+    /// `--` or, as lines, on stdin:
+    ///
+    ///   akao record init_dsv4 --why "fp4 indexer worker (user, 10-09)" -- akao init n10-17 dsv4 --image <tag>
+    Record {
+        /// Record description used as the file name's tail ([A-Za-z0-9][A-Za-z0-9._-]*)
+        desc: String,
+        /// The first comment: why, and who asked (one line)
+        #[arg(long, value_name = "TEXT")]
+        why: String,
+        /// Run the record with bash in the root; akao exits with its status
+        #[arg(long)]
+        run: bool,
+        /// Print the record that would be written, without writing it
+        #[arg(long, conflicts_with = "run")]
+        dry_run: bool,
+        /// The command, if not on stdin
+        #[arg(last = true, value_name = "COMMAND")]
+        command: Vec<String>,
+    },
     /// Manage the remote host table (hosts.tsv)
     #[command(subcommand)]
     Host(HostCmd),
@@ -248,8 +273,25 @@ fn main() {
 }
 
 fn run(cli: Cli) -> Result<()> {
-    if let Cmd::Doctor = cli.cmd {
-        return doctor::run(); // reports a missing config root itself
+    match cli.cmd {
+        Cmd::Doctor => return doctor::run(), // reports a missing config root itself
+        Cmd::Record {
+            desc,
+            why,
+            run,
+            dry_run,
+            command,
+        } => {
+            // Needs only the artifact root, not akao's config.
+            return record::run(&record::Options {
+                desc,
+                why,
+                command,
+                run,
+                dry_run,
+            });
+        }
+        _ => {}
     }
     let mut state = State::load()?;
     match cli.cmd {
@@ -356,7 +398,7 @@ fn run(cli: Cli) -> Result<()> {
         }
         Cmd::Host(cmd) => host_cmd(&state, cmd),
         Cmd::Config(cmd) => config_cmd(&mut state, cmd),
-        Cmd::Doctor => unreachable!(),
+        Cmd::Doctor | Cmd::Record { .. } => unreachable!(),
     }
 }
 

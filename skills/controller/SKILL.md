@@ -23,27 +23,26 @@ console problems. Scripts named here are in this skill's `scripts/`.
 
 `akao config ls` prints your root ([resolution](../../CLAUDE.md#where-you-are)). A name
 given in conversation is not an environment variable: confirm it with
-`AKAO_CONTROLLER=<name> akao config ls` and pass it to akao yourself. Named controllers number their own records; unnamed
-controllers share a root and must coordinate numbering.
+`AKAO_CONTROLLER=<name> akao config ls` and pass it to akao yourself. Unnamed controllers
+share a root; `akao record` keeps their numbers distinct.
 
-Before running mutating akao or remote-box commands, write the exact command into the
-next `<root>/NNN_<desc>.sh` (three digits, after the highest existing number), then run
-that file. Its first comment states why and who asked. This covers akao's `init`,
-`mirror`, `cp`, `task`, `open`, `rm`, `host add`/`rm`, `config set`/`unset`, and your own
-mutating `docker`/`ssh` commands on a box:
+Before running mutating akao or remote-box commands, record them with `akao record`, which
+writes the next `<root>/NNN_<desc>.sh` under a lock, with your one-line why (and who asked) as
+its first comment. Run it with `--run` (or `bash` the file); it stops at the first failure and
+keeps all output in `NNN_<desc>.log` beside it. This covers akao's `init`, `mirror`, `cp`, `task`,
+`open`, `rm`, `host add`/`rm`, `config set`/`unset`, and your own mutating `docker`/`ssh`
+commands on a box:
 
 ```bash
-# 004_init_dsv4_exp.sh: a DSV4 worker on n10-17 for the fp4 indexer task (user, 10-09)
-akao init n10-17 dsv4_exp --image rocm/sgl-dev:v0.5.21-rocm10-mi35x-20261012
+akao record init_dsv4_exp --why "a DSV4 worker on n10-17 for the fp4 indexer task (user, 10-09)" \
+  --run -- akao init n10-17 dsv4_exp --image rocm/sgl-dev:v0.5.21-rocm10-mi35x-20261012
 ```
 
-- **Allocate the number just before writing**, from a fresh `ls`, and recheck it; if
-  taken, use the next (collisions in shared roots, ww43, ww48).
+Several lines go on stdin instead of after `--`.
+
 - **Keep inputs beside the record**, in `<root>/NNN_<desc>/`: briefs, patches, helpers,
   messages and reviews. Never keep the only copy in `/tmp`; the record must replay.
-- **Keep output from long or failing commands**: `set -o pipefail; bash NNN.sh 2>&1 | tee
-  NNN.log` (without pipefail, `tee` hides failure). Keep failed attempts; record each
-  retry under the next number and state what changed.
+- **Keep failed attempts**; record each retry under the next number and state what changed.
 - Keep records short; design and rationale go in the brief. Binaries go in
   `<root>/bin/controller/<NNN_desc>/`, other data in `<root>/misc/<NNN_desc>/`; record
   every path created there.
