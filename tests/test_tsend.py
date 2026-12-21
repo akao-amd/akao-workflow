@@ -79,6 +79,26 @@ class TsendTests(unittest.TestCase):
         self.assertEqual([s[-1] for s in self.sends()], ["long message", "C-m", "C-m"])
         self.assertIn("Reading BRIEF.md", p.stdout)
 
+    def test_a_prompt_after_the_first_submit_stops_without_another_key(self):
+        self.screens(IDLE, IDLE + PASTED + CODEX_APPROVAL)
+        p = self.tsend(":w1", "long message", code=5)
+        self.assertIn("may be in", p.stderr)
+        self.assertEqual([s[-1] for s in self.sends()], ["long message", "C-m"])
+
+    def test_a_draft_in_the_input_row_gets_no_keys_but_placeholders_do(self):
+        for screen in ("╭────╮\n│ > existing unsent draft │\n╰────╯\n", "> half-typed\n",
+                       "› codex draft\n"):
+            self.log.unlink(missing_ok=True)
+            self.screens(screen)
+            p = self.tsend(":w1", "hello", code=3)
+            self.assertIn("draft", p.stderr)
+            self.assertEqual(self.sends(), [], screen)
+        for screen in ('│ > Try "refactor <filepath>" │\n', "› Ask Codex to do anything\n",
+                       "› Explain this codebase\n", IDLE, "> \n"):
+            self.log.unlink(missing_ok=True)
+            self.screens(screen)
+            self.tsend(":w1", "hello")
+
     def test_a_paste_still_unsent_after_the_retry_fails(self):
         self.screens(IDLE, IDLE + PASTED)
         p = self.tsend(":w1", "long message", code=4)
