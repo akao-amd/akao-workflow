@@ -1,0 +1,98 @@
+"""skills/controller/scripts/tsend.sh against a tmux stand-in (tests/fake_tmux.py)."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+TSEND = ROOT / "skills/controller/scripts/tsend.sh"
+IDLE = "╭────╮\n│ >  │\n╰────╯\n  ? for shortcuts\n"
+CLAUDE_PERMISSION = ("Bash command\n  rm -rf build\nDo you want to proceed?\n"
+                     "❯ 1. Yes\n  2. No, and tell Claude what to do differently\n")
+CLAUDE_TRUST = ("Is this a project you created or one you trust?\n  1. Yes, I trust this folder\n"
+                "❯ 2. No, exit\n")
+CODEX_APPROVAL = "Would you like to run the following command?\n› 1. Yes, proceed\n  2. No\n"
+MENU = "Select a model\n    1. gpt-6.2-sol\n  ❯ 2. gpt-6.1-sol\n"
+PASTED = "│ > [Pasted Content 1204 chars] │\n"
+
+
+class TsendTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(subprocess.run, ["rm", "-rf", str(self.tmp)])
+        bin_dir = self.tmp / "bin"
+        bin_dir.mkdir()
+        tmux = bin_dir / "tmux"
+        tmux.write_text(f"#!/bin/sh\nexec {sys.executable} -I {ROOT / 'tests/fake_tmux.py'} \"$@\"\n")
+        tmux.chmod(0o755)
+        self.state = self.tmp / "tmux.json"
+        self.log = self.tmp / "tmux.log"
+        self.env = {
+            "PATH": f"{bin_dir}:{os.environ['PATH']}", "HOME": str(self.tmp),
+            "FAKE_TMUX_STATE": str(self.state), "FAKE_TMUX_LOG": str(self.log),
+            "TSEND_PAUSE": "0", "TSEND_WAIT": "0",
+        }
+
+    def screens(self, *screens):
+        self.state.write_text(json.dumps({"running": True, "global": {}, "sessions": {},
+                                          "captures": {":w1": list(screens)}}))
+
+    def tsend(self, *args, code=0):
+        p = subprocess.run(["bash", str(TSEND), *map(str, args)], capture_output=True, text=True,
+                           env=self.env)
+        self.assertEqual(p.returncode, code, p.stdout + p.stderr)
+        return p
+
+    def sends(self):
+        calls = [json.loads(line) for line in self.log.read_text().splitlines()]
+        return [c[1:] for c in calls if c[0] == "send-keys"]
+
+    def test_text_is_typed_literally_then_submitted_separately(self):
+        self.screens(IDLE, IDLE + "⏺ Working on it\n")
+        p = self.tsend(":w1", "Run 'ls'; then report $HOME")
+        self.assertEqual(self.sends(), [["-t", ":w1", "-l", "--", "Run 'ls'; then report $HOME"],
+                                        ["-t", ":w1", "C-m"]])
+        self.assertIn("Working on it", p.stdout)
+        self.assertIn("sent to :w1", p.stdout)
+
+    def test_a_file_is_sent_whole_without_its_trailing_newline(self):
+        msg = self.tmp / "msg_1.txt"
+        msg.write_text("Task 0003: read BRIEF.md.\nReply with the brief version.\n\n")
+        self.screens(IDLE)
+        self.tsend(":w1", "-f", msg)
+        self.assertEqual(self.sends()[0][-1], "Task 0003: read BRIEF.md.\nReply with the brief version.")
+
+    def test_pending_prompts_and_unsent_pastes_get_no_keys(self):
+        for screen in (CLAUDE_PERMISSION, CLAUDE_TRUST, CODEX_APPROVAL, MENU, IDLE + PASTED):
+            self.log.unlink(missing_ok=True)
+            self.screens(screen)
+            p = self.tsend(":w1", "hello", code=3)
+            self.assertIn("nothing sent", p.stderr)
+            self.assertEqual(self.sends(), [], screen)
+
+    def test_a_remaining_paste_gets_one_more_submit(self):
+        self.screens(IDLE, IDLE + PASTED, IDLE + "⏺ Reading BRIEF.md\n")
+        p = self.tsend(":w1", "long message")
+        self.assertEqual([s[-1] for s in self.sends()], ["long message", "C-m", "C-m"])
+        self.assertIn("Reading BRIEF.md", p.stdout)
+
+    def test_a_paste_still_unsent_after_the_retry_fails(self):
+        self.screens(IDLE, IDLE + PASTED)
+        p = self.tsend(":w1", "long message", code=4)
+        self.assertIn("still unsent", p.stderr)
+        self.assertEqual([s[-1] for s in self.sends()], ["long message", "C-m", "C-m"])
+
+    def test_bad_usage_and_missing_panes_send_nothing(self):
+        self.screens(IDLE)
+        self.tsend(":w1", "   ", code=2)
+        self.tsend(":w1", "two", "words", code=2)
+        self.tsend(":w1", "-f", self.tmp / "missing.txt", code=2)
+        self.tsend(":nope", "hello", code=1)
+        self.assertFalse(self.log.exists() and self.sends())
+
+
+if __name__ == "__main__":
+    unittest.main()
