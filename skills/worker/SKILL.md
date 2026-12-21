@@ -69,7 +69,7 @@ recipes, A-B-A interpretation and bisect steps. Worker rules:
 - **The InferenceX client policy is fixed.** Anything beyond ISL/OSL, concurrency, range
   ratio and repeats goes through `off_spec` (results marked `OFFSPEC`); never call
   `bench_serving` yourself.
-- **Report a fixed-seq point's first run** (`summary.csv`; [first-run](../../accident_story.md#ww43-first-run)).
+- **Report a fixed-seq point's first run** (`summary.csv`; norm since [10-23](../../accident_story.md#ww43-first-run)).
   Keep default `repeats = 1` unless the brief asks for more. Later runs are raw data,
   never the reported number, average or median: prefix caching can skip run 2's prefill.
   Verify that run 1 also avoided cached prefill (`#cached-token` in the server log).
@@ -135,7 +135,7 @@ It defines identity, hook checks, creation/amendment and lease guards.
 
 ## Usability, then correctness, then performance
 
-Judge every result and report in this order ([stability](../../accident_story.md#ww49-stability-reporting)):
+Judge every result and report in this order (user, [12-01](../../accident_story.md#ww49-stability-reporting)):
 
 - **Usability**: every server, test and run starts, serves and ends as designed.
   Hangs, crashes, watchdog kills, GPU faults, OOMs, unfinished clients and manually

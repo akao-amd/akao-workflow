@@ -223,7 +223,7 @@ its current output at every check and tests that transition before trusting a wa
 ### 11-30: A long-context hang investigation spent two hours warming up
 
 The November 30, 2026, 1M-token investigation recorded a warm run taking about two
-hours before the captures needed for the hang investigation. SPEC identifies the
+hours before the captures needed for the hang investigation. Baseline SPEC (6bba593) identifies the
 historical run as `pr53784 0001`; that locator is retained as provenance, not a grant
 to open another archive directory.
 
@@ -254,7 +254,7 @@ caches and removal only after verified teardown, unless keep_caches is requested
 
 The former resident Claude agent was unused and unwatched. Its tmux also exited
 127 when `rocm/sgl-dev:v0.5.23-rocm724-mi35x-20261031` shadowed system libtinfo.
-The baseline SPEC records no elapsed cost. Rule: `README.md: akao init` starts no
+The baseline  Rule: `README.md: akao init` starts no
 resident agent; interactive workers run in console tmux and headless requests
 remain separate conversations.
 
@@ -273,7 +273,7 @@ The October 22 norm reported run 2. On m12-33 (MI355X), prefix caching skipped
 prefill in 23 of 30 points; 70000/300 points were 3–4× faster. With prefix caching
 off, h13-17 still ran 14–44% faster at concurrency 4 through warmer compilation.
 The user replaced that norm on October 23, 2026. These are historical observations
-from `SPEC.md: Decisions`, not current performance claims.
+from baseline SPEC (6bba593).
 
 Rules: `skills/worker/SKILL.md: Servers, benchmarks, other revisions, A-B-A, bisect`
 and `oaka/README.md: Fixed-sequence throughput` report the first run; later repeats
@@ -299,7 +299,7 @@ credential rules remain in CLAUDE.md.
 
 Runs 1042/1043 exposed CPU-only traces on Torch 2.12 / ROCm 10.1. The required
 SGLang fix is sgl-project/sglang#44292: child processes inherit
-`ROCPROFILER_REGISTER_LIBRARY`. The baseline records no elapsed cost. A trace
+`ROCPROFILER_REGISTER_LIBRARY`. A trace
 file's existence did not establish that GPU work was captured.
 
 Rules: `skills/worker/profiling.md: Profiler V2` and `oaka/README.md: GPU traces`
@@ -324,7 +324,7 @@ a plain grep count. GPU spans remain one per step on ROCm but can split on CUDA.
 
 The GPT-OSS serving review found PID/PGID reuse and unowned-survivor risks in
 bare-PID/negative-PGID teardown. A late signal could hit another user's process;
-survivors could overlap the next install or measurement. SPEC records review
+survivors could overlap the next install or measurement. Baseline SPEC (6bba593) records review
 findings, not evidence that those harms occurred. Rules: `oaka/README.md: Generated
 scripts` and `DEVELOPMENT.md: Server ownership and caches` keep identity validation,
 pidfds, owned-child cleanup, bounded grace and failure on unverified cleanup.
@@ -334,7 +334,7 @@ pidfds, owned-child cleanup, bounded grace and failure on unverified cleanup.
 
 A TP1x2 layout measured one idle-neighbour server at a time. Two workers implemented
 concurrent measurement differently around oaka, one with a patch and one with a
-hand-copied step. The baseline gives no numerical measurement error. Rule:
+hand-copied step.  Rule:
 `oaka/README.md: Lockstep clients` starts each point/repeat together and reports the
 slowest server's first run.
 
@@ -343,7 +343,7 @@ slowest server's first run.
 
 Historical smoke covered SGLang and AITER on gfx950. Triton's gfx950 trial was
 manually keyed; it did not validate the shipped gfx1250-only source recipe on
-gfx950. The baseline TEST.md retained no individual timing or throughput values.
+gfx950. Baseline TEST.md (6bba593) retained no individual timing or throughput values.
 
 Rule: `TEST.md: Stack smoke` keeps the disposable-container procedure and pass
 checks. Historical results do not validate the current build; the shipped Triton
@@ -363,7 +363,7 @@ SGLANG_PROFILE_V2, capture policy and the explicit incompatible-revision stop.
 
 Shared compile caches let later layouts reuse earlier kernels, confounding
 comparisons; random-length requests could still compile during measurement after
-repeated-prompt warmup. The baseline SPEC gives no magnitude. Rule:
+repeated-prompt warmup.  Rule:
 `oaka/README.md: Generated scripts` starts each server with empty private caches;
 shared warm-cache reuse requires a plan/profile override.
 
@@ -372,7 +372,7 @@ shared warm-cache reuse requires a plan/profile override.
 
 Roots re-derived from the current week gave a worker used across the boundary two
 candidate roots; the derived ISO week also disagreed with the user's label
-(ww41 versus ww42 on October 9, 2026). The baseline gives no measured loss. Rules:
+(ww41 versus ww42 on October 9, 2026). Rules:
 `README.md: State` and `DEVELOPMENT.md: Runtime state` pin each worker's existing
 root independently of the controller's variable and reject incompatible mounted years.
 
@@ -389,7 +389,7 @@ the client's policy fixed and label explicit deviations OFFSPEC.
 ### ww41: A profile's provenance path did not exist on another box
 
 An `origin = "/2026/ww41/..."` field pointed at nothing on h21-17 because the library
-was delivered without the console archive. The baseline gives no elapsed cost.
+was delivered without the console archive.
 Rule: `oaka/README.md: Profiles` allows only library-internal extends references;
 sources and history stay in comments, and origin fields are rejected.
 
@@ -405,7 +405,7 @@ and uses --init to reap orphans; actual work runs through exec.
 ### infx-client: Clone-once setup left different benchmark clients on boxes
 
 Clone-once behavior silently left boxes running different InferenceX clients.
-The baseline does not date or quantify the discrepancy. Rule: `README.md: akao init`
+ Rule: `README.md: akao init`
 normally refreshes the shared checkout while preserving uncommitted/local-main work;
 keep-infx verifies an existing checkout without changing another worker's measurement.
 
@@ -421,7 +421,7 @@ state inside install mechanics; clean covers disposable caches.
 ### stack-clean: A glob pathspec removed an unrelated ignored build directory
 
 Using git clean -X with a glob pathspec also removed an unrelated ignored build
-directory. SPEC records no size or elapsed rebuild cost. Rule:
+directory.  Rule:
 `DEVELOPMENT.md: Traces, stacks and test isolation` bounds cache globs and deletes
 only ignored tree paths containing no tracked file.
 
@@ -455,7 +455,7 @@ commit/patch handoff; `DEVELOPMENT.md: Backlog` retains recovery before deleting
 legacy copies.
 
 <a id="ww40-bisect-measurements"></a>
-### ww40: Recorded measurements exposed a bimodal regression
+### ww40: A bimodal column supported a single-step regression
 
 A bimodal measurement column supported identifying a single-step regression in
 ww40. SPEC does not retain the values, run locator or elapsed cost. Rule:
@@ -465,7 +465,7 @@ stops if recording fails, and uses gates rather than infrastructure failures.
 <a id="aiter-prebuild"></a>
 ### aiter-prebuild: Prebuilding kernels made each revision install expensive
 
-SPEC records that prebuilding AITER kernels could spend hours on each bisect step.
+Baseline SPEC (6bba593) records that prebuilding AITER kernels could spend hours on each bisect step.
 The recipe deliberately JIT-builds the same kernels instead and does not reapply
 image patches tied to one commit to arbitrary revisions. No precise installation
 timing or dated run is retained. Rule: `oaka/README.md: Package recipes` keeps those
@@ -474,11 +474,7 @@ deliberate deviations and architecture-specific dependency order in the recipe.
 <a id="req15-midrun-debugger"></a>
 ### REQ_15: A run hung after debugger attachment
 
-REQ_15 hung after py-spy or a debugger was attached mid-run. The worker rule
-records that sequence; it does not establish a causal diagnosis, date or elapsed
-cost. Recovery must not turn instrumentation itself into another disturbance
-of a live measurement.
-
+REQ_15 hung after py-spy or a debugger was attached mid-run.
 Rule: `skills/worker/SKILL.md: Never wait blind` prohibits mid-run attachment;
 diagnose from logs or after the server stops.
 
@@ -498,8 +494,6 @@ Capture counts, options, timing, retries and failure exits stay in those referen
 ### claude-add-dir: Directory trust prompts repeated during worker launch
 
 Claude Code 2.1.327 repeatedly showed "Adding a new directory" with `--add-dir`.
-The baseline README records that symptom and version, without a date or measured
-delay. Init alone did not suppress the clone's trust prompt.
 
 Rule: `README.md: akao open` documents the best-effort update to
 `projects[<clone>].hasTrustDialogAccepted`, preserving other keys. The controller

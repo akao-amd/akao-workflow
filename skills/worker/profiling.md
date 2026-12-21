@@ -2,7 +2,8 @@
 
 Read this when a task requests Chrome/Perfetto traces of served prefill or decode
 kernels, not just throughput. Here, *profile* means the SGLang GPU profiler
-(`/start_profile`), not an oaka server recipe. This is the user-agreed capture procedure.
+(`/start_profile`), not an oaka server recipe. This procedure was agreed with the user
+(ww42).
 
 ## Capture the measured burst, not warm-up
 
@@ -71,7 +72,7 @@ Use `SGLANG_PROFILE_V2=1` so captures respect stages
 ([V1 overwrite](../../accident_story.md#profiler-v1-overwrite)).
 
 Before any run, the trace client's `scripts/trace_probe.py` checks the live server's
-rules (`ProfileManager`, `srt/utils/profile_utils.py`) and
+rules (`ProfileManager`, `srt/utils/profile_utils.py`; read at SGLang d1357bf87b) and
 verifies that GPU kernels are recorded. Torch 2.12 / ROCm 10.1 records CPU only unless
 SGLang includes sgl-project/sglang#44292: child processes must inherit
 `ROCPROFILER_REGISTER_LIBRARY`

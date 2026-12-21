@@ -34,7 +34,7 @@ not an old availability list.
 | `Error loading config.toml: wire_api = "chat" is no longer supported` | Set `wire_api = "responses"` on that provider. |
 | `BadRequest ... Invalid value: 'custom'` (o3) | o3 rejects freeform apply_patch. Unset it in o3's catalog entry (2b). |
 | `codex exec` works after edits, but the TUI retains the error | The daemon still holds old config/catalog. Restart it, then the TUI (2d–2e). |
-| `invalid_encrypted_content` on every turn of a session that worked earlier; `continue` or resume fails the same way | The conversation holds encrypted reasoning items that another gateway deployment cannot decrypt. Configuration is fine. Start a fresh session with the same command (for a tmux agent, `tmux respawn-window -k` with the original launch command) and re-send its brief; state must already be in files. |
+| `invalid_encrypted_content` on every turn of a session that worked earlier; `continue` or resume fails the same way | The conversation holds encrypted reasoning items that another gateway deployment cannot decrypt. Configuration is fine. Start a fresh session with the same command and re-send its brief; state must already be in files. For team engineers, have the controller use `team.sh respawn <team dir> <engineer>`; for other tmux agents, use `tmux respawn-window -k` with the original launch command, within the pane's ownership rules. |
 | Shell works, but repeated `true`, `echo` or `sleep` prevents completion | The newer-model `model_messages.instructions_template` requests commentary updates every 30s. gpt-5-codex imitates them with no-op commands (`codex exec` diagnosis; [no-op loop](../../accident_story.md#codex-exec-noop-loop)). See "Optional: the `true` loop". |
 
 ## 1. Diagnose (read-only)
