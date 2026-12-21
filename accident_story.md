@@ -254,7 +254,7 @@ caches and removal only after verified teardown, unless keep_caches is requested
 
 The former resident Claude agent was unused and unwatched. Its tmux also exited
 127 when `rocm/sgl-dev:v0.5.23-rocm724-mi35x-20261031` shadowed system libtinfo.
-The baseline  Rule: `README.md: akao init` starts no
+Rule: `README.md: akao init` starts no
 resident agent; interactive workers run in console tmux and headless requests
 remain separate conversations.
 
@@ -334,7 +334,7 @@ pidfds, owned-child cleanup, bounded grace and failure on unverified cleanup.
 
 A TP1x2 layout measured one idle-neighbour server at a time. Two workers implemented
 concurrent measurement differently around oaka, one with a patch and one with a
-hand-copied step.  Rule:
+hand-copied step. Rule:
 `oaka/README.md: Lockstep clients` starts each point/repeat together and reports the
 slowest server's first run.
 
@@ -363,7 +363,7 @@ SGLANG_PROFILE_V2, capture policy and the explicit incompatible-revision stop.
 
 Shared compile caches let later layouts reuse earlier kernels, confounding
 comparisons; random-length requests could still compile during measurement after
-repeated-prompt warmup.  Rule:
+repeated-prompt warmup. Rule:
 `oaka/README.md: Generated scripts` starts each server with empty private caches;
 shared warm-cache reuse requires a plan/profile override.
 
@@ -405,7 +405,7 @@ and uses --init to reap orphans; actual work runs through exec.
 ### infx-client: Clone-once setup left different benchmark clients on boxes
 
 Clone-once behavior silently left boxes running different InferenceX clients.
- Rule: `README.md: akao init`
+Rule: `README.md: akao init`
 normally refreshes the shared checkout while preserving uncommitted/local-main work;
 keep-infx verifies an existing checkout without changing another worker's measurement.
 
@@ -421,7 +421,7 @@ state inside install mechanics; clean covers disposable caches.
 ### stack-clean: A glob pathspec removed an unrelated ignored build directory
 
 Using git clean -X with a glob pathspec also removed an unrelated ignored build
-directory.  Rule:
+directory. Rule:
 `DEVELOPMENT.md: Traces, stacks and test isolation` bounds cache globs and deletes
 only ignored tree paths containing no tracked file.
 
