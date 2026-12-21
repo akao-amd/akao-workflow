@@ -303,8 +303,10 @@ Engineers develop or review for you on the console
   its files and stopping its servers.
 - **Launch: check, don't over-specify.** Use the default model unless the user names
   one; a pinned name once failed at the gateway (ww49 opt_weekend 013). Codex engineers
-  default to gpt-6.2-sol (user, 12-21): `codex --profile gpt62sol -c allow_login_shell=false`;
-  `-m gpt-6.2-sol` alone still reaches the 6.1 deployment. Grant writable
+  (user, 12-21): `codex --profile gpt62sol -c allow_login_shell=false` only while
+  `bring-codex-back/scripts/probe_gateway.sh gpt-6.2-sol` (run 4×) names one deployment;
+  otherwise `--profile gpt61sol`. A URL that alternates backends kills sessions with
+  `invalid_encrypted_content` within minutes (ww52 yer 010). `-m` alone keeps the 6.1 URL. Grant writable
   directories up front, the team dir plus the engineer's worktrees, so no write waits on
   an approval prompt (a reviewer stalled repeatedly in ww50). A new session inherits the
   tmux server's environment, which can be stale (ww48 096): a name being set is not
