@@ -81,6 +81,13 @@ same structure (owner per assignment, review ring, requests and results, board, 
 pings, rules), but no skill defined it. Rules: CLAUDE.md "The roles" (engineer replaces developer and
 reviewer) and skills/engineer.
 
+<a id="ww50-engineer-gpus"></a>
+### ww50: grants varied between teams
+
+ww50 teams gave engineers their own containers and GPUs through a team helper script, while earlier
+teams had none. Rule: CLAUDE.md "The roles" (a role grants nothing beyond its skill's defaults; access
+follows the brief's explicit grants).
+
 <a id="ww50-archive-grep"></a>
 ### ww43–50: grepping the archive for context
 
@@ -92,8 +99,8 @@ current state in a few KB; supersession existed but was hard to retrieve. Rules:
 <a id="ww49-misc-controller"></a>
 ### ww49: a controller named misc
 
-A controller was named `misc` in ww49, a name the journal later excluded with `repos/` and `bin/`.
-Its records are kept. Rule: controller names must not be `repos`, `bin` or `misc` (akao rejects
+A controller was named `misc` in ww49; the journal then excluded `repos/`, `bin/` and `misc/`
+(script-journal b640ff0, 1750a63). That controller's records are kept. Rule: controller names must not be `repos`, `bin` or `misc` (akao rejects
 them).
 
 <a id="ww48-record-collisions"></a>

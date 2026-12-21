@@ -29,7 +29,7 @@ and remote agents), [oaka/README.md](oaka/README.md), [DEVELOPMENT.md](DEVELOPME
 Workers and engineers are subordinates of the controller that briefed them, or of the
 user when the user briefs them directly. A role grants nothing beyond its skill's
 defaults: GPUs, hosts, ssh, Docker, helper scripts and pushes come from the brief's
-explicit grants. [Why](SPEC.md#roles-and-knowledge).
+explicit grants ([why](accident_story.md#ww50-engineer-gpus)).
 
 Identify your role from the first matching signal:
 
