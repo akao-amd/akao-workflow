@@ -12,10 +12,11 @@
 #       only lengths. The command is recorded in <team dir>/launch.log and, for respawn, in
 #       <controller root>/.<team dir name>.launch.log, outside what engineers may write.
 #   team.sh respawn <team dir> <engineer> [--force-key] [--no-open] [--new-session]
-#                   [--dir <workdir>] [-- <agent command>...]
+#                   [--ignore-recorded-window] [--dir <workdir>] [-- <agent command>...]
 #       After an agent exits or crashes (Claude or Codex alike), rerun its last recorded command
 #       (or the one after --, for example a changed Codex profile) in its window: same window,
-#       found by id even if renamed, same directory, a fresh conversation; key checks as for
+#       found by id even if renamed (moved elsewhere, it must be idle), same directory, a
+#       fresh conversation; key checks as for
 #       launch. Then send brief/open_<engineer>.txt with tsend.sh once the pane shows an input
 #       row (up to RESPAWN_WAIT s, default 90). Refuses, changing nothing, while any pane of the
 #       window runs anything but an idle shell, when that cannot be read, and when the session
@@ -350,13 +351,14 @@ READY='^[[:space:]]*(│[[:space:]]*)?(>|›|❯)([[:space:]]|$)'
 
 cmd_respawn() {
     [ $# -ge 2 ] || usage
-    local t eng=$2 force=0 open=1 newsess=0 odir="" over=0
+    local t eng=$2 force=0 open=1 newsess=0 odir="" over=0 ignore_wid=0
     t=$(team_dir "$1"); shift 2
     while [ $# -gt 0 ]; do
         case $1 in
             --force-key) force=1; shift ;;
             --no-open) open=0; shift ;;
             --new-session) newsess=1; shift ;;
+            --ignore-recorded-window) ignore_wid=1; shift ;;
             --dir) [ $# -ge 2 ] || usage; odir=$2; shift 2 ;;
             --) shift; over=1; break ;;
             *) die "unknown option '$1' (put a replacement command after --)" ;;
@@ -398,10 +400,16 @@ cmd_respawn() {
     check_key "$session" || [ "$force" = 1 ] || exit 1
 
     local full="$cmd; exec bash" target=""
-    # The recorded window, even if renamed; ids restart with the tmux server, so only in the
-    # recorded session.
-    if [ -n "$wid" ] &&
-        [ "$(tmux display-message -p -t "$wid" '#{session_name}' 2>/dev/null)" = "$session" ]; then
+    # The recorded window, even if renamed. Moved to another session, it may still hold the
+    # agent: refuse unless it is idle. (Ids restart with the tmux server, so there it may also
+    # be an unrelated window: --ignore-recorded-window.)
+    local wsess=""
+    [ -z "$wid" ] || wsess=$(tmux display-message -p -t "$wid" '#{session_name}' 2>/dev/null) || wsess=""
+    if [ -n "$wsess" ] && [ "$wsess" != "$session" ] && [ "$ignore_wid" = 0 ]; then
+        ( window_idle "$wid" "recorded window $wid, now in session $wsess" ) ||
+            die "if that is not $eng's window (a tmux restart reuses ids), add --ignore-recorded-window"
+    fi
+    if [ -n "$wsess" ] && [ "$wsess" = "$session" ]; then
         target=$wid
     elif tmux has-session -t "=$session" 2>/dev/null &&
         tmux list-windows -t "=$session" -F '#{window_name}' | grep -qxF -- "$eng"; then

@@ -338,17 +338,40 @@ class TeamTests(unittest.TestCase):
         self.run_team("respawn", self.team, "opus", ok=False)
         self.assertEqual(len(self.tmux_calls("respawn-window")) + len(self.tmux_calls("new-window")), 1)
 
-    def test_respawn_ignores_a_recorded_id_now_in_another_session(self):
+    def test_respawn_refuses_a_live_window_moved_to_another_session(self):
         self.init()
         self.launch()
         wid = self.wid()
-        # A restarted tmux server reused the id for another session's window.
-        self.set_tmux(global_env={"AMD_LLM_API_KEY": KEY},
-                      sessions={"ctl-alpha": {"env": {}, "windows": ["opus"], "ids": {"opus": "@9"},
-                                              "panes": {"opus": f"0 {self.idle.pid}"}},
-                                "other": {"env": {}, "windows": ["x"], "ids": {"x": wid},
-                                          "panes": {"x": f"0 {self.idle.pid}"}}})
+        moved = {"ctl-alpha": {"env": {}, "windows": ["codex"], "ids": {"codex": "@8"},
+                               "panes": {"codex": f"0 {self.idle.pid}"}},
+                 "other": {"env": {}, "windows": ["opus"], "ids": {"opus": wid},
+                           "panes": {"opus": f"0 {self.execd.pid}"}}}  # the agent, still live
+        self.set_tmux(global_env={"AMD_LLM_API_KEY": KEY}, sessions=moved)
+        p = self.run_team("respawn", self.team, "opus", "--no-open", ok=False)
+        self.assertIn(f"recorded window {wid}, now in session other", p.stderr)
+        self.assertIn("still runs 'sleep'", p.stderr)
+        self.assertIn("--ignore-recorded-window", p.stderr)
+        self.assertEqual(self.tmux_calls("respawn-window") + self.tmux_calls("new-window"), [])
+        self.assertEqual(len(self.tmux_calls("new-session")), 1)  # the launch's
+        # Moved but idle: left alone; a new window starts in the team's session.
+        moved["other"]["panes"]["opus"] = f"0 {self.idle.pid}"
+        self.set_tmux(global_env={"AMD_LLM_API_KEY": KEY}, sessions=moved)
         self.run_team("respawn", self.team, "opus", "--no-open")
+        self.assertEqual(self.tmux_calls("respawn-window"), [])
+        (win,) = self.tmux_calls("new-window")
+        self.assertEqual(win[win.index("-t") + 1], "=ctl-alpha:")
+
+    def test_respawn_can_ignore_a_recorded_id_reused_after_a_tmux_restart(self):
+        self.init()
+        self.launch()
+        wid = self.wid()
+        reused = {"ctl-alpha": {"env": {}, "windows": ["opus"], "ids": {"opus": "@9"},
+                                "panes": {"opus": f"0 {self.idle.pid}"}},
+                  "other": {"env": {}, "windows": ["x"], "ids": {"x": wid},
+                            "panes": {"x": f"0 {self.execd.pid}"}}}  # someone else's agent
+        self.set_tmux(global_env={"AMD_LLM_API_KEY": KEY}, sessions=reused)
+        self.run_team("respawn", self.team, "opus", "--no-open", ok=False)
+        self.run_team("respawn", self.team, "opus", "--no-open", "--ignore-recorded-window")
         (call,) = self.tmux_calls("respawn-window")
         self.assertEqual(call[call.index("-t") + 1], "=ctl-alpha:=opus")
 
