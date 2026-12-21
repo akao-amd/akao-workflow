@@ -13,8 +13,9 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 
 # Preload = CLAUDE.md + the role's SKILL.md, which every agent of that role reads first.
-# Bytes; the user's target is <= 0.8x the 70bd67c baseline (team concise, 2026-12-21).
-PRELOAD_BUDGET = {"controller": 45_000, "worker": 32_500, "engineer": 20_700}
+# Bytes: the 12-21 sizes + ~5% (the user's grant), so growth is a deliberate edit of this line.
+# Baseline 70bd67c was 56,314 / 40,659 / 25,859; the first target was <= 0.8x.
+PRELOAD_BUDGET = {"controller": 44_300, "worker": 27_400, "engineer": 19_400}
 
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 INLINE_CODE = re.compile(r"(`+)(.+?)\1")
