@@ -21,6 +21,8 @@ INLINE_CODE = re.compile(r"(`+)(.+?)\1")
 TEXT = r"!?\[((?:[^\]\[]|\[[^\]]*\])*)\]"
 # [text](target), [text](<target with spaces>), optional "title"
 LINK = re.compile(TEXT + r"\(\s*(?:<([^>]*)>|([^)\s]+))(?:\s+\"[^\"]*\")?\s*\)")
+# A bare destination cannot wrap to the next line; unlike a wrapped label it will not render.
+SPLIT_TARGET = re.compile(TEXT + r"\([ \t]*((?:[^\s()<>\"']+\n[ \t]*)+[^\s()<>\"']+)[ \t]*\)")
 # [text][label], [text][] and the definitions `[label]: target`
 REF_USE = re.compile(TEXT + r"\[([^\]]*)\]")
 REF_DEF = re.compile(r"^ {0,3}\[([^\]]+)\]:\s*(?:<([^>]*)>|(\S+))")
@@ -92,7 +94,15 @@ def links(path):
 
     An undefined reference `[text][label]` yields target None.
     """
-    lines = list(prose_lines(path.read_text()))
+    text = path.read_text()
+    lines = list(prose_lines(text))
+    # Keep original line numbers and blank out fences/inline code for this cross-line check.
+    by_line = dict(lines)
+    prose = "\n".join(by_line.get(n, "") for n in range(1, len(text.splitlines()) + 1))
+    prose = re.sub(INLINE_CODE.pattern,
+                   lambda m: re.sub(r"[^\n]", " ", m.group(0)), prose, flags=re.S)
+    for m in SPLIT_TARGET.finditer(prose):
+        yield prose.count("\n", 0, m.start()) + 1, m.group(2)
     defs = {}
     for n, line in lines:
         m = REF_DEF.match(line)
@@ -120,6 +130,9 @@ def broken_links(path):
     for n, target in links(path):
         if target is None:
             yield f"{rel(path)}:{n}: a [text][label] reference has no [label]: definition"
+            continue
+        if "\n" in target:
+            yield f"{rel(path)}:{n}: link destination split across lines: {target!r}"
             continue
         if EXTERNAL.match(target):
             continue
@@ -175,6 +188,19 @@ class SlugTests(unittest.TestCase):
             problems = list(broken_links(doc))
         self.assertEqual(len(problems), 1, problems)
         self.assertIn(":10:", problems[0])
+
+    def test_a_split_destination_is_reported_but_code_and_wrapped_labels_are_ignored(self):
+        with tempfile.TemporaryDirectory() as td:
+            doc = Path(td) / "doc.md"
+            (Path(td) / "a.md").write_text("# Has space\n")
+            doc.write_text("# Top\n\n[bad](a.md#has-\nspace)\n"
+                           "[wrapped\nlabel](a.md#has-space)\n"
+                           "[title](a.md\n\"valid title\")\n"
+                           "`[ignored](a.md#has-\nspace)`\n"
+                           "```\n[ignored](a.md#has-\nspace)\n```\n")
+            problems = list(broken_links(doc))
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn(":3: link destination split across lines", problems[0])
 
 
 class DocTests(unittest.TestCase):

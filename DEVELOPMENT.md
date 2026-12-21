@@ -378,7 +378,8 @@ Reasons are in [SPEC.md](SPEC.md#artifacts-and-transport).
 - `step.sh` records PID/start time/UID/session/group before server exec.
   The generated stdlib `server_processes.py` validates ownership and signals
   through pidfds, never unverified PIDs or process-group IDs.
-- TERM only the validated leader ([group TERM](accident_story.md#runtime-group-term)).
+- TERM only the validated leader: group TERM reaches SGLang's scheduler first and
+  appears as a crash ([group TERM](accident_story.md#runtime-group-term)).
   After 60 seconds, KILL surviving owned group members,
   including children whose leader has died; allow another 60 seconds for GPU
   driver cleanup in D state. SGLang can ignore TERM during startup, so the

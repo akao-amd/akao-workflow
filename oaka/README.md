@@ -213,7 +213,8 @@ explains its rationale and verification.
 Former copied drivers: [trace drivers](../accident_story.md#ww42-trace-drivers).
 
 - Only SGLang servers are supported. oaka sets `SGLANG_PROFILE_V2=1` so captures
-  respect stages ([V1 overwrite](../accident_story.md#profiler-v1-overwrite)). It also
+  respect stages; V1's by-stage profiler ignores `profile_stages` and can overwrite a prefill trace
+  ([V1 overwrite](../accident_story.md#profiler-v1-overwrite)). It also
   sets `SGLANG_ADMIN_API_KEY=oaka-trace-local`, sent by the driver and probe as
   `Authorization: Bearer`. Since
   [SGLang change 52929](https://github.com/sgl-project/sglang/pull/52929),

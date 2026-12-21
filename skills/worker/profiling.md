@@ -68,7 +68,8 @@ marks results OFFSPEC and supplies no throughput measurement.
 
 ## Profiler V2
 
-Use `SGLANG_PROFILE_V2=1` so captures respect stages
+Use `SGLANG_PROFILE_V2=1` so captures respect stages. V1's by-stage profiler ignores `profile_stages`;
+a prefill inside a decode capture can overwrite the prefill trace
 ([V1 overwrite](../../accident_story.md#profiler-v1-overwrite)).
 
 Before any run, the trace client's `scripts/trace_probe.py` checks the live server's

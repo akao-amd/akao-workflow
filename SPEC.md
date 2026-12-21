@@ -1,6 +1,6 @@
 # Design rationale
 
-On-demand rationale: tools own repeatable execution; agents own task judgment. Commands:
+Rationale: tools own execution; agents own judgment. Commands:
 [akao](README.md), [oaka](oaka/README.md); contracts: [DEVELOPMENT](DEVELOPMENT.md);
 validation: [TEST](TEST.md); rules: [CLAUDE](CLAUDE.md) and skills; incidents:
 [accident_story](accident_story.md).
@@ -17,7 +17,7 @@ validation: [TEST](TEST.md); rules: [CLAUDE](CLAUDE.md) and skills; incidents:
 - Shared InferenceX keeps clients consistent; preserving local work and an explicit
   keep-existing option protect measurements.
 
-Contracts: [init and lifecycle](README.md#akao-init-nick-name---image-tag).
+Contracts: [init](README.md#akao-init-nick-name---image-tag).
 
 ## Artifacts and transport
 
@@ -41,7 +41,8 @@ Contracts: [layout](CLAUDE.md#where-you-are), [transport](README.md#akao-cp-src-
 - Scripts make human reruns equivalent to tool execution. Drafting permits judgment;
   checks/compilation avoid rebuilding drivers.
 - Fixed client policy and explicit OFFSPEC variations preserve comparability.
-  Reporting the first scored burst after in-client warmup preserves full prefill; later
+  Reporting the first scored burst after in-client warmup (the user's norm, 10-23)
+  preserves full prefill; later
   repeats can benefit from caching or compilation. Cold per-server caches provide a
   baseline; warm-cache reuse is explicit.
 - Lockstep measures servers under each other's load. Its slowest-server measurement
@@ -57,8 +58,7 @@ Contracts: [layout](CLAUDE.md#where-you-are), [transport](README.md#akao-cp-src-
   processes remain in D state. Unverified cleanup fails and retains diagnostic caches.
 - Doctors work without Rust; sgl-eval avoids replacing image SGLang.
 
-Contracts: [clients](oaka/README.md#fixed-sequence-throughput),
-[ownership](DEVELOPMENT.md#server-ownership-and-caches).
+Contracts: [clients](oaka/README.md#fixed-sequence-throughput).
 
 ## Source stacks
 
@@ -71,8 +71,7 @@ Contracts: [clients](oaka/README.md#fixed-sequence-throughput),
   the recipe works; reinstall after git bisect reset to align source, Python and
   kernels.
 
-Contracts: [stacks](oaka/README.md#stack-stackpackage-stackstoml),
-[invariants](DEVELOPMENT.md#traces-stacks-and-test-isolation).
+Contracts: [stacks](oaka/README.md#stack-stackpackage-stackstoml).
 
 ## Recipes and mirrors
 
@@ -104,7 +103,7 @@ per worker permits independent fixes. Bundles deliver unpushed history offline a
 preserve worker work. Patches keep reviewed fixes with task evidence. Requested pushes
 remain an alternative (user, 2026-10-16). Static binaries avoid image glibc coupling.
 Private state stays ignored and unshipped; default .state avoids a variable to forget in
-tmux or a non-login shell.
+tmux or a non-login shell. `/<year>/nocopy` is year-scoped workspace, not configuration.
 
 Contracts: [delivery](README.md#dev-environment-the-console),
 [state](DEVELOPMENT.md#runtime-state).
@@ -112,8 +111,10 @@ Contracts: [delivery](README.md#dev-environment-the-console),
 ## Roles and knowledge
 
 Controller, worker and engineer (user, 2026-12-09) identify responsibility rather than
-location; the established controller name preserves continuity. Defaults and explicit
-task scope determine grants. Separate team sessions protect the user's conversations.
+location; the established controller name preserves continuity. One engineer role
+fits development and review because the same agent often does both. Role defaults
+and explicit scope determine grants. Separate team sessions avoid synchronized input, protect user
+conversations and retire as one session. Shared hosts/windows do not imply task ownership.
 Transport preserves grants and exact targets/sessions. Callback callers yield to their
 servicing conversation to avoid deadlock. Runtime credentials avoid recorded literals
 and false assumptions of shared private paths.
@@ -128,13 +129,14 @@ lists and daily digests without new approval gates. Git Markdown works offline a
 edits reviewable; one git route avoids competing deliveries. A database is only a future
 option for structured benchmark results on measured need; mount-level isolation depends
 on read logs. Similarity does not establish authority. Self-contained HTML keeps figures
-offline and reviewable within journal constraints. HTML decision (user, 12-10),
+offline and reviewable within journal constraints; the journal's `.gitignore` tracks
+`*.html` from script-journal's same-day commit. HTML decision (user, 12-10),
 verbatim:
 > "augment akao-workflow so that html can be
 > checked in"
 
-Contracts: [roles](CLAUDE.md#the-roles), [knowledge](CLAUDE.md#knowledge-the-ledger-and-
-reading-lists), [ledger](skills/controller/SKILL.md#the-ledger).
+Contracts: [knowledge](CLAUDE.md#knowledge-the-ledger-and-reading-lists),
+[ledger](skills/controller/SKILL.md#the-ledger).
 
 ## Open designs
 

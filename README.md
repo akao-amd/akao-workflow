@@ -489,7 +489,8 @@ init skips `agent.sh` where `claude` exists. Supply the key under the
 [credential rules](CLAUDE.md#credentials).
 `utils/controller/Dockerfile` provides an Ubuntu 24.04 image with these tools
 except Rust and Claude. TODO(user): document how the console container is
-started. `safe_push.sh` runs in the worker and uses `gh` there, under the
+started and whether controllers need `gh` for their own fork pushes.
+`safe_push.sh` runs in the worker and uses `gh` there, under the
 [worker push procedure](skills/worker/tool-changes.md#commit--push-safely--scriptscommit_safelysh-scriptssafe_pushsh).
 
 **2. Control plane.** Read `CLAUDE.md`, skills and `utils/` from this checkout.
