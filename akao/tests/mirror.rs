@@ -45,6 +45,7 @@ case "$*" in
         [ -z "$FAKE_DOCKER_DOWN" ] || { echo "error during connect" >&2; exit 1; }
         echo 29.0 ;;
     *"ps -a"*) [ -z "$FAKE_EXISTING" ] || echo akao_m1-fp4-mi355x-atom ;;
+    *"{{.State.Running}}"*) echo true ;;
     *"{{.State.Status}}"*)
         [ -n "$FAKE_EXISTING" ] || exit 1
         echo "${FAKE_REPLACED_ID:-${FAKE_EXISTING%%|*}} running" ;;

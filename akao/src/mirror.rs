@@ -1189,6 +1189,7 @@ pub fn run(state: &State, r: &Runner, opts: &Options) -> Result<()> {
             image: Some(image),
             skip_setup: opts.skip_setup,
             keep_infx: opts.keep_infx,
+            force: false,
         },
     )?;
 

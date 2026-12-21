@@ -172,6 +172,9 @@ Flags:
 - `--dry-run`: run probes but print mutating commands without executing them.
 - `--skip-setup`: skip steps 3, 7, 8 and 9; InferenceX synchronization still runs.
 - `--keep-infx`: preserve an existing InferenceX checkout; fail if it is missing.
+- `--force`: bypass the advisory refusal to refresh a worker with known serving
+  or stack processes. A process snapshot does not establish that a worker is idle;
+  the no-refresh-during-measurement rule still applies.
 - `--week wwNN` or `--artifact-root <dir>`: select the worker's artifact root.
 
 InferenceX is shared by all workers on a remote host. Use `--keep-infx` when
@@ -207,7 +210,8 @@ akao mirror m15-21 --conf gptoss,mi355,atom --rev 4699ab81a^ --week ww42   # bri
   entries; frameworks other than `sglang`, `vllm`, `atom`; non-AMD or unknown-GPU
   runners; missing or mismatched host GPUs (from KFD topology); or an existing
   `akao_<name>` with a different image.
-- Use the entry name as the container name unless `<name>` is supplied. Init flags apply.
+- Use the entry name as the container name unless `<name>` is supplied. Shared init
+  flags (`--week`, `--artifact-root`, `--skip-setup`, `--keep-infx`, `--dry-run`) apply.
 - Write the brief under the worker's artifact root at `mirror/<entry>@<sha12>/`:
   `MIRROR.md` records the entry, points, revision and reproduction limits (chat
   templates, client flags, data parallelism, per-point server overrides, setup

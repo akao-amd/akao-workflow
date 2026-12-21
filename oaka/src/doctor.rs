@@ -119,6 +119,17 @@ pub fn run(lib: &Library, json: bool) -> Result<()> {
             r.fail(tool, "not on PATH; every compiled script needs it");
         }
     }
+    if output(&["ps", "-eo", "pid="], &[]).is_some() {
+        r.ok(
+            "ps",
+            "process inspection available for akao init's advisory refresh check",
+        );
+    } else {
+        r.warn(
+            "ps",
+            "not usable; akao init cannot inspect serving processes (install procps)",
+        );
+    }
     check_pidfd(&mut r);
 
     let infx = infx_root();

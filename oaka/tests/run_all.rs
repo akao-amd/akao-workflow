@@ -1241,6 +1241,32 @@ fn doctor_reports_missing_prerequisites() {
 }
 
 #[test]
+fn doctor_reports_the_refresh_process_probe_remedy() {
+    let sb = Sandbox::new("doctor-ps");
+    let ps = sb.root.join("bin/ps");
+    fs::write(&ps, "#!/bin/sh\nexit 127\n").unwrap();
+    Command::new("chmod")
+        .args(["+x", ps.to_str().unwrap()])
+        .status()
+        .unwrap();
+    let out = sb.oaka(&["doctor", "--json"]).output().unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let check = v["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["check"] == "ps")
+        .unwrap();
+    assert_eq!(check["status"], "warn", "{v}");
+    assert!(check["detail"].as_str().unwrap().contains("install procps"), "{v}");
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "process inspection is advisory for oaka: {v}"
+    );
+}
+
+#[test]
 fn stack_installs_a_commit_verifies_and_cleans() {
     let _servers = servers_exclusive();
     let sb = Sandbox::new("stack");

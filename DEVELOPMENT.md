@@ -103,6 +103,11 @@ they are not stored in config. This does not move an existing artifact root:
   InferenceX and legacy-library paths follow that year because only that year's
   tree is mounted.
 
+Init checks a running worker for known serving/stack commands before host writes.
+`--force` bypasses that advisory check; it does not prove measurements are idle.
+Probe failures remain errors. The worker doctor names the procps remedy for missing
+process inspection. Keep the operational no-refresh-during-measurement rule.
+
 `state::repo_root()` uses `$AKAO_REPO_ROOT`, default `/root/akao-workflow`.
 `state::shippable_repo` validates the console checkout; init sends its committed
 branches. Each worker has its own clone, checked by `oaka doctor`.

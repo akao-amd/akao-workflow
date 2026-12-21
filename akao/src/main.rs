@@ -65,6 +65,9 @@ enum Cmd {
         /// the requested image
         #[arg(long)]
         image: Option<String>,
+        /// Bypass the advisory refusal to refresh a serving worker
+        #[arg(long)]
+        force: bool,
         #[command(flatten)]
         flags: InitFlags,
     },
@@ -303,10 +306,13 @@ fn run(cli: Cli) -> Result<()> {
             nick,
             name,
             image,
+            force,
             flags,
         } => {
             let runner = exec::Runner::new(flags.dry_run)?;
-            init::run(&state, &runner, &flags.options(nick, name, image))?;
+            let mut options = flags.options(nick, name, image);
+            options.force = force;
+            init::run(&state, &runner, &options)?;
             Ok(())
         }
         Cmd::Rm {
@@ -412,6 +418,7 @@ impl InitFlags {
             image,
             skip_setup: self.skip_setup,
             keep_infx: self.keep_infx,
+            force: false,
         }
     }
 }

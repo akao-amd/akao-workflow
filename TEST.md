@@ -229,6 +229,8 @@ Init runs this as its final step. Checks include:
   `sgl-eval` and `oaka` on PATH (warning-only).
 - `cargo` on PATH or in `~/.cargo/bin` when a `stacks.toml` recipe uses it
   (warning-only).
+- `ps` process inspection for akao init's advisory refresh refusal (warning-only;
+  install procps if unavailable).
 
 Run doctors after init and first when diagnosing environmental failures.
 `cargo test` checks doctor behavior through `akao/tests/doctor.rs` and

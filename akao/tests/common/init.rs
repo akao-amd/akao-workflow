@@ -56,18 +56,24 @@ if 'version' in a:
         if os.environ.get('FAKE_REMOVE_SSH'): (r/'bin/ssh').unlink()
         print('original Docker transport error',file=sys.stderr); sys.exit(31)
     print('29.0'); sys.exit(0)
-if 'ps' in a:
+if 'ps' in a and 'exec' not in a:
     if os.environ.get('FAKE_PS_DENIED'): print('cannot list containers',file=sys.stderr); sys.exit(32)
     if os.environ.get('FAKE_EXISTING'): print('akao_worker')
     sys.exit(0)
 if 'container' in a and 'inspect' in a:
     if os.environ.get('FAKE_INSPECT_DENIED'): print('cannot inspect worker',file=sys.stderr); sys.exit(33)
     if not os.environ.get('FAKE_EXISTING'): sys.exit(1)
-    if a[a.index('--format')+1]=='{{.Id}} {{.State.Status}}':
-        print(os.environ.get('FAKE_REPLACED','old-id')+' running')
+    if a[a.index('--format')+1]=='{{.State.Running}}':
+        print(os.environ.get('FAKE_RUNNING','true'))
+    elif a[a.index('--format')+1]=='{{.Id}} {{.State.Status}}':
+        status='exited' if os.environ.get('FAKE_RUNNING')=='false' else 'running'
+        print(os.environ.get('FAKE_REPLACED','old-id')+' '+status)
     else: print(os.environ['FAKE_EXISTING'])
     sys.exit(0)
 if 'context' in a and 'inspect' in a: sys.exit(1)
+if 'exec' in a and a[-3:]==['ps','-eo','args=']:
+    if os.environ.get('FAKE_PROCESS_DENIED'): print('process query denied',file=sys.stderr); sys.exit(34)
+    print(os.environ.get('FAKE_WORKER_PROCESSES','')); sys.exit(0)
 sys.exit(0)
 "#,
     );

@@ -91,6 +91,8 @@ pub struct Options {
     pub skip_setup: bool,
     /// Preserve the box's shared InferenceX checkout while another worker is measuring.
     pub keep_infx: bool,
+    /// Bypass the advisory serving/stack-process refresh refusal.
+    pub force: bool,
 }
 
 /// Init settings resolved from arguments and state before host probes.
@@ -585,6 +587,60 @@ pub fn run(state: &State, r: &Runner, opts: &Options) -> Result<Plan> {
         None
     };
 
+    if existing.is_some() {
+        let running = r.query(&docker_h(&[
+            "container",
+            "inspect",
+            "--format",
+            "{{.State.Running}}",
+            &p.container,
+        ]))?;
+        let running = running
+            .trim()
+            .parse::<bool>()
+            .context("cannot read existing worker running state")?;
+        if running && !opts.force {
+            let processes = r
+                .query(&docker_h(&["exec", &p.container, "ps", "-eo", "args="]))
+                .context(
+                    "cannot check existing worker processes before refresh (--force bypasses this advisory check)",
+                )?;
+            if processes.lines().any(|line| {
+                let words: Vec<_> = line.split_whitespace().collect();
+                let name = |arg: &str| {
+                    std::path::Path::new(arg)
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or("")
+                        .to_string()
+                };
+                let Some(first) = words.first() else {
+                    return false;
+                };
+                let exe = name(first);
+                if exe.starts_with("python") {
+                    words.windows(2).any(|w| {
+                        w[0] == "-m" && matches!(w[1], "sglang.launch_server" | "atom.entrypoints.openai_server")
+                    })
+                } else if exe == "vllm" {
+                    words.get(1) == Some(&"serve")
+                } else if exe == "stack.sh" || exe.starts_with("sglang::") {
+                    true
+                } else if matches!(exe.as_str(), "bash" | "sh") {
+                    words
+                        .iter()
+                        .skip(1)
+                        .find(|arg| !arg.starts_with('-'))
+                        .is_some_and(|arg| name(arg) == "stack.sh")
+                } else {
+                    false
+                }
+            }) {
+                bail!("{} has serving or stack processes; do not refresh a measuring worker (--force bypasses this advisory check)", p.container);
+            }
+        }
+    }
+
     s.next("prepare host directories");
     let script = format!(
         "{}$S mkdir -p {} {}/container_home",
@@ -925,6 +981,7 @@ mod tests {
             image: Some("img:tag".into()),
             skip_setup: false,
             keep_infx: false,
+            force: false,
         }
     }
 

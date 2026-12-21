@@ -101,3 +101,81 @@ fn unreadable_docker_or_inspection_is_never_reported_as_an_absent_worker() {
         assert!(!out.contains("does not exist"), "{out}");
     }
 }
+
+#[test]
+fn serving_workers_refuse_refresh_before_writes_and_force_is_explicit() {
+    for processes in [
+        "python3 -m sglang.launch_server --port 29911",
+        "/opt/venv/bin/vllm serve /model/m",
+        "python -m atom.entrypoints.openai_server",
+        "bash /task/scripts/stack.sh",
+    ] {
+        let s = fixture::sandbox("refresh-serving");
+        let root = format!("/{}/ww07/worker", fixture::year());
+        let old = fixture::existing(&s, "img:old", &root, true);
+        let (code, out) = output(
+            s.command(&["init", "fakebox", "worker", "--skip-setup"])
+                .env("FAKE_EXISTING", &old)
+                .env("FAKE_WORKER_PROCESSES", processes),
+        );
+        assert_ne!(code, 0, "{out}");
+        assert!(out.contains("serving or stack processes"), "{out}");
+        assert!(!s
+            .events("ssh.jsonl")
+            .iter()
+            .flatten()
+            .any(|arg| arg.contains("mkdir -p")));
+        let (code, out) = output(
+            s.command(&["init", "fakebox", "worker", "--skip-setup", "--force"])
+                .env("FAKE_EXISTING", &old)
+                .env("FAKE_WORKER_PROCESSES", processes),
+        );
+        assert_eq!(code, 0, "{out}");
+        assert!(s
+            .events("ssh.jsonl")
+            .iter()
+            .flatten()
+            .any(|arg| arg.contains("mkdir -p")));
+    }
+}
+
+#[test]
+fn refresh_process_checks_preserve_errors_and_skip_stopped_workers() {
+    let s = fixture::sandbox("refresh-processes");
+    let root = format!("/{}/ww07/worker", fixture::year());
+    let old = fixture::existing(&s, "img:old", &root, true);
+    let args = ["init", "fakebox", "worker", "--dry-run"];
+    let (code, out) = output(
+        s.command(&args)
+            .env("FAKE_EXISTING", &old)
+            .env("FAKE_PROCESS_DENIED", "1"),
+    );
+    assert_ne!(code, 0, "{out}");
+    assert!(out.contains("cannot check existing worker processes"), "{out}");
+    let (code, out) = output(
+        s.command(&args)
+            .env("FAKE_EXISTING", &old)
+            .env("FAKE_PROCESS_DENIED", "1")
+            .env("FAKE_RUNNING", "false"),
+    );
+    assert_eq!(code, 0, "{out}");
+    let (code, out) = output(s.command(&args).env("FAKE_EXISTING", &old).env(
+        "FAKE_WORKER_PROCESSES",
+        "claude -p discuss python3 -m sglang.launch_server\nbash -c cat /task/scripts/stack.sh",
+    ));
+    assert_eq!(code, 0, "{out}");
+    let (code, out) = output(
+        s.command(&[
+            "init",
+            "fakebox",
+            "worker",
+            "--force",
+            "--image",
+            "img:different",
+            "--dry-run",
+        ])
+        .env("FAKE_EXISTING", &old),
+    );
+    assert_ne!(code, 0, "{out}");
+    assert!(out.contains("image"), "{out}");
+}
