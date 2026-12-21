@@ -17,6 +17,21 @@ CLAUDE_TRUST = ("Is this a project you created or one you trust?\n  1. Yes, I tr
 CODEX_APPROVAL = "Would you like to run the following command?\n› 1. Yes, proceed\n  2. No\n"
 MENU = "Select a model\n    1. gpt-6.2-sol\n  ❯ 2. gpt-6.1-sol\n"
 PASTED = "│ > [Pasted Content 1204 chars] │\n"
+RULE = "─" * 40 + "\n"
+# A busy Codex 0.179 pane (12-21): its own first message echoed at the top, a queued follow-up,
+# and the empty input row showing a placeholder.
+CODEX_BUSY = ("› You are the engineer \"codex\" in team concise2 of controller yer. Read …\n"
+              "• Ran python3 -B -m unittest discover -s tests -v\n"
+              "• Queued follow-up inputs\n  ↳ yer: brief v2 (Amendment 1 at the end of BRIEF.md)\n"
+              "    shift+← edit last queued message\n" + RULE + "› Ask Codex to do anything\n" + RULE +
+              "  GPT-6.1-Sol high · /x/codex\n  ← for agents · ? for shortcuts\n")
+CODEX_WORKING = ("› first task\n• Working (12s • esc to interrupt)\n" + RULE +
+                 "› Summarize recent commits\n" + RULE)
+CODEX_IDLE = "› first task\n• Done.\n" + RULE + "› Ask Codex to do anything\n" + RULE
+# A busy Claude Code pane: a message queued above an empty `❯ ` row.
+CLAUDE_BUSY = ("> earlier request\n⏺ Working\n✢ Scampering… (4m 32s · ↓ 24.1k tokens)\n"
+               "❯ queued: please also check X\n" + RULE + "❯ \n" + RULE +
+               "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt\n")
 
 
 class TsendTests(unittest.TestCase):
@@ -98,6 +113,28 @@ class TsendTests(unittest.TestCase):
             self.log.unlink(missing_ok=True)
             self.screens(screen)
             self.tsend(":w1", "hello")
+
+    def test_echoed_and_queued_messages_above_the_input_row_are_not_drafts(self):
+        for screen, key in ((CODEX_BUSY, "Tab"), (CODEX_WORKING, "Tab"), (CODEX_IDLE, "C-m"),
+                            (CLAUDE_BUSY, "C-m")):
+            self.log.unlink(missing_ok=True)
+            self.screens(screen)
+            p = self.tsend(":w1", "brief v2")
+            self.assertEqual([s[-1] for s in self.sends()], ["brief v2", key], screen)
+            self.assertEqual("(queued" in p.stdout, key == "Tab")
+        # A real draft in the bottom row is still refused, busy or not.
+        for screen in (CODEX_BUSY.replace("› Ask Codex to do anything", "› half typed"),
+                       CLAUDE_BUSY.replace("❯ \n", "❯ half typed\n")):
+            self.log.unlink(missing_ok=True)
+            self.screens(screen)
+            self.assertIn("draft", self.tsend(":w1", "hello", code=3).stderr)
+            self.assertEqual(self.sends(), [])
+
+    def test_a_busy_codex_paste_is_retried_with_tab(self):
+        self.screens(CODEX_BUSY, CODEX_BUSY.replace("› Ask Codex to do anything",
+                                                    "› [Pasted Content 1204 chars]"), CODEX_BUSY)
+        self.tsend(":w1", "long message")
+        self.assertEqual([s[-1] for s in self.sends()], ["long message", "Tab", "Tab"])
 
     def test_a_paste_still_unsent_after_the_retry_fails(self):
         self.screens(IDLE, IDLE + PASTED)

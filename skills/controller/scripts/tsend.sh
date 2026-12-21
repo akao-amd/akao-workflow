@@ -9,10 +9,13 @@
 #    deciding or typing. Answer prompts by hand under the controller skill's window rules.
 #    Known input-row placeholders count as empty; anything else there is a draft. This cannot
 #    see a user who is about to type: declaring the writing interval stays the caller's job.
-# 2. Types the text literally (send-keys -l), then submits with a separate C-m (a combined send
-#    becomes a paste with Enter inside; plain Enter does not submit in Codex).
+#    Only the bottom input row counts: Claude Code and Codex echo sent and queued messages above
+#    it with the same `>`/`❯`/`›` marks. A busy agent is fine: the message is queued.
+# 2. Types the text literally (send-keys -l), then submits with a separate key (a combined send
+#    becomes a paste with Enter inside; plain Enter does not submit in Codex): C-m, or Tab for a
+#    busy Codex, which queues it for the end of its turn.
 # 3. Captures the pane after TSEND_WAIT seconds (default 3); if an unsent "[Pasted ..." block
-#    remains, sends C-m once more, unless a prompt has appeared: then it stops (exit 5) without
+#    remains, sends the same key once more, unless a prompt has appeared: then it stops (exit 5) without
 #    another key, since the message may already be in. Exit 4 if the paste still remains.
 # Prints the pane's last TSEND_TAIL (default 15) non-empty lines. Checking that the agent
 # acknowledged the task is still the caller's job.
@@ -35,18 +38,29 @@ capture() { tmux capture-pane -p -t "$target"; }
 tail_lines() { grep -v '^[[:space:]]*$' <<<"$1" | tail -n "${TSEND_TAIL:-15}" || true; }
 PASTED='\[Pasted (Content|text)'
 # Prompts of Claude Code and Codex that wait for a decision; a numbered menu with a cursor.
-# The input row of Claude Code (`│ > text │` or `> text`) and Codex (`› text`), and their
-# empty-input placeholders.
-INPUT='^[[:space:]]*(│[[:space:]]*)?(>|›|❯)[[:space:]](.*[^[:space:]│])[[:space:]]*(│)?[[:space:]]*$'
+# The input row of Claude Code (`│ > text │`, `> text` or `❯ text`) and Codex (`› text`), and
+# their empty-input placeholders.
+INPUT='^[[:space:]]*(│[[:space:]]*)?(>|›|❯)([[:space:]](.*[^[:space:]│]))?[[:space:]]*(│)?[[:space:]]*$'
 HINT='^(Try "|Ask Codex to do anything|Implement \{feature\}|Find and fix a bug in @|Write tests for @|Improve documentation in @|Explain this codebase|Summarize recent commits|Run /review on my current changes|Use /skills to list)'
-draft() {  # print the first non-placeholder input-row text, if any
-    local line text
+row() {  # print "<mark> <text>" of the bottom input row; status 1 if there is none
+    local line found=""
     while IFS= read -r line; do
-        [[ $line =~ $INPUT ]] || continue
-        text=${BASH_REMATCH[3]}
-        [[ $text =~ $HINT ]] || { printf '%s' "$text"; return 0; }
+        [[ $line =~ $INPUT ]] && found="${BASH_REMATCH[2]} ${BASH_REMATCH[4]}"
     done <<<"$1"
-    return 1
+    [ -n "$found" ] && printf '%s' "$found"
+}
+draft() {  # print the bottom input row's text unless it is empty or a placeholder
+    local r text
+    r=$(row "$1") || return 1
+    text=${r#* }
+    [ -n "$text" ] && ! [[ $text =~ $HINT ]] && printf '%s' "$text"
+}
+# Codex at work: its status row, or messages already queued for the end of the turn.
+BUSY='esc to interrupt|Queued follow-up inputs|• Working \('
+submit_key() {
+    local r
+    r=$(row "$1") && [ "${r%% *}" = "›" ] && grep -Eq "$BUSY" <<<"$1" && { echo Tab; return; }
+    echo C-m
 }
 PROMPT='Do you want to (proceed|make this edit|create|allow)|Would you like to (run|make|proceed)|Allow this read|Is this a project you created or one you trust|Press enter to confirm|(❯|›)[[:space:]]*[0-9]+\.[[:space:]]'
 
@@ -64,9 +78,10 @@ if draft "$screen" >/dev/null; then
     die "pane $target has text in its input row (a draft); nothing sent" 3
 fi
 
+key=$(submit_key "$screen")
 tmux send-keys -t "$target" -l -- "$text"
 sleep "${TSEND_PAUSE:-1}"
-tmux send-keys -t "$target" C-m
+tmux send-keys -t "$target" "$key"
 sleep "${TSEND_WAIT:-3}"
 screen=$(capture)
 if grep -Eq "$PROMPT" <<<"$screen"; then
@@ -74,12 +89,12 @@ if grep -Eq "$PROMPT" <<<"$screen"; then
     die "a prompt appeared in $target after the first submit; the message may be in; no more keys sent" 5
 fi
 if grep -Eq "$PASTED" <<<"$screen"; then
-    tmux send-keys -t "$target" C-m
+    tmux send-keys -t "$target" "$key"
     sleep "${TSEND_WAIT:-3}"
     screen=$(capture)
 fi
 tail_lines "$screen"
 if grep -Eq "$PASTED" <<<"$screen"; then
-    die "the paste in $target is still unsent after a second C-m; look at the pane" 4
+    die "the paste in $target is still unsent after a second $key; look at the pane" 4
 fi
-echo "tsend.sh: sent to $target"
+echo "tsend.sh: sent to $target$([ "$key" = Tab ] && echo " (queued: the agent is busy)")"
