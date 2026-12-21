@@ -28,6 +28,12 @@ CODEX_BUSY = ("› You are the engineer \"codex\" in team concise2 of controller
 CODEX_WORKING = ("› first task\n• Working (12s • esc to interrupt)\n" + RULE +
                  "› Summarize recent commits\n" + RULE)
 CODEX_IDLE = "› first task\n• Done.\n" + RULE + "› Ask Codex to do anything\n" + RULE
+# Idle, though the transcript mentions every busy marker (codex review of 83e720d).
+CODEX_IDLE_TALKY = ("› how do I stop it?\n• You can use esc to interrupt a running command.\n"
+                    "• Working (3s • esc to interrupt) is the status row; Queued follow-up inputs\n"
+                    "  ↳ appear above the composer.\n• Done.\n" + RULE + "› Ask Codex to do anything\n"
+                    + RULE + "  GPT-6.1-Sol high · /x/codex\n")
+CODEX_SPINNER = "› task\n◦ Working (40s • esc to interrupt)\n\n" + RULE + "› Use /skills to list\n" + RULE
 # A busy Claude Code pane: a message queued above an empty `❯ ` row.
 CLAUDE_BUSY = ("> earlier request\n⏺ Working\n✢ Scampering… (4m 32s · ↓ 24.1k tokens)\n"
                "❯ queued: please also check X\n" + RULE + "❯ \n" + RULE +
@@ -115,8 +121,8 @@ class TsendTests(unittest.TestCase):
             self.tsend(":w1", "hello")
 
     def test_echoed_and_queued_messages_above_the_input_row_are_not_drafts(self):
-        for screen, key in ((CODEX_BUSY, "Tab"), (CODEX_WORKING, "Tab"), (CODEX_IDLE, "C-m"),
-                            (CLAUDE_BUSY, "C-m")):
+        for screen, key in ((CODEX_BUSY, "Tab"), (CODEX_WORKING, "Tab"), (CODEX_SPINNER, "Tab"),
+                            (CODEX_IDLE, "C-m"), (CODEX_IDLE_TALKY, "C-m"), (CLAUDE_BUSY, "C-m")):
             self.log.unlink(missing_ok=True)
             self.screens(screen)
             p = self.tsend(":w1", "brief v2")

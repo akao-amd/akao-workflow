@@ -295,7 +295,7 @@ class TeamTests(unittest.TestCase):
             self.assertEqual(typed[-1][-1], f"You are the engineer {eng}.")
             self.assertEqual(typed[-1][typed[-1].index("-t") + 1], f"=ctl-alpha:={eng}")
             self.assertRegex((self.team / "launch.log").read_text().splitlines()[-1],
-                             rf" {eng} respawn session=ctl-alpha dir=")
+                             rf" {eng} respawn session=ctl-alpha dirq=")
         # A second crash reruns the same command again, from the respawn's own line.
         self.crash("opus")
         self.run_team("respawn", self.team, "opus", "--no-open")
@@ -338,6 +338,59 @@ class TeamTests(unittest.TestCase):
                                               "panes": {"opus": "1 0"}}})  # dead pane
         self.run_team("respawn", self.team, "opus", "--no-open")
         self.assertEqual(self.tmux_calls("respawn-window")[-1][-1], "new --flag; exec bash")
+
+    def test_respawn_keeps_a_command_with_cmd_and_a_directory_with_spaces(self):
+        self.init()
+        work = self.tmp / "my work cmd=x"
+        work.mkdir()
+        cmd = ["bash", "-c", "echo cmd=hello", "cmd=two", "it's"]
+        self.run_team("launch", self.team, "opus", work, "--", *cmd)
+        self.crash()
+        self.run_team("respawn", self.team, "opus", "--no-open")
+        call = self.tmux_calls("respawn-window")[-1]
+        self.assertEqual(call[call.index("-c") + 1], str(work))
+        quoted = subprocess.run(["bash", "-c", 'printf "%q " "$@"', "_", *cmd],
+                                capture_output=True, text=True).stdout.rstrip()
+        self.assertEqual(call[-1], quoted + "; exec bash")
+        # The respawn's own entry reads back the same way.
+        self.crash()
+        self.run_team("respawn", self.team, "opus", "--no-open")
+        call = self.tmux_calls("respawn-window")[-1]
+        self.assertEqual((call[call.index("-c") + 1], call[-1]), (str(work), quoted + "; exec bash"))
+
+    def test_respawn_reads_older_entries_with_a_raw_directory(self):
+        self.init()
+        work = self.tmp / "old work"
+        work.mkdir()
+        (self.team / "launch.log").write_text(
+            f"12-20 10:00 CST opus session=ctl-alpha dir={work} cmd=codex -c x\\ cmd=y\n")
+        self.set_tmux(global_env={"AMD_LLM_API_KEY": KEY},
+                      sessions={"ctl-alpha": {"env": {}, "windows": ["opus"],
+                                              "panes": {"opus": f"0 {self.idle.pid}"}}})
+        self.run_team("respawn", self.team, "opus", "--no-open")
+        call = self.tmux_calls("respawn-window")[-1]
+        self.assertEqual(call[call.index("-c") + 1], str(work))
+        self.assertEqual(call[-1], "codex -c x\\ cmd=y; exec bash")
+
+    def test_respawn_fails_closed_when_it_cannot_inspect_the_pane(self):
+        self.init()
+        self.launch()
+        self.crash()
+        bad_ps = self.tmp / "badbin"
+        bad_ps.mkdir()
+        (bad_ps / "ps").write_text("#!/bin/sh\nexit 42\n")
+        (bad_ps / "ps").chmod(0o755)
+        p = self.run_team("respawn", self.team, "opus", ok=False,
+                          env={"PATH": f"{bad_ps}:{self.env['PATH']}"})
+        self.assertIn("cannot tell whether", p.stderr)
+        for pane in ("0 999999999", "0 x", "0 ", "2 123", ""):  # gone pid, junk, odd states
+            st = self.tmux_state()
+            st["sessions"]["ctl-alpha"]["panes"]["opus"] = pane
+            self.state.write_text(json.dumps(st))
+            p = self.run_team("respawn", self.team, "opus", ok=False)
+            self.assertIn("nothing changed", p.stderr, pane)
+        self.assertEqual(self.tmux_calls("respawn-window"), [])
+        self.assertNotIn("respawn", (self.team / "launch.log").read_text())
 
     def test_respawn_refusals_happen_before_any_window_change(self):
         self.init("opus", "codex")

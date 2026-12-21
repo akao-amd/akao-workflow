@@ -55,11 +55,31 @@ draft() {  # print the bottom input row's text unless it is empty or a placehold
     text=${r#* }
     [ -n "$text" ] && ! [[ $text =~ $HINT ]] && printf '%s' "$text"
 }
-# Codex at work: its status row, or messages already queued for the end of the turn.
-BUSY='esc to interrupt|Queued follow-up inputs|• Working \('
+# Codex at work, judged from the current UI only: just above its composer (past blank and
+# rule lines) sits either the queue block ("• Queued follow-up inputs", "↳" items, indented
+# continuations, "shift+← edit ...") or the status row ("• Working (… esc to interrupt)").
+# Earlier transcript text that mentions these words does not count.
+codex_busy() {
+    local lines=() i bottom=-1 line queue=0
+    mapfile -t lines <<<"$1"
+    for i in "${!lines[@]}"; do [[ ${lines[i]} =~ $INPUT ]] && bottom=$i; done
+    [ "$bottom" -ge 0 ] || return 1
+    for ((i = bottom - 1; i >= 0; i--)); do
+        line=${lines[i]}
+        [[ $line =~ ^[[:space:]─━]*$ ]] && continue
+        if [[ $line =~ ^[[:space:]]*(•|◦)[[:space:]]Queued\ follow-up\ inputs ]]; then return 0; fi
+        if [[ $line =~ ^[[:space:]]+(↳|shift\+←) ]] || { [ "$queue" = 1 ] && [[ $line =~ ^\ {4} ]]; }; then
+            queue=1; continue
+        fi
+        [ "$queue" = 0 ] || return 1  # queue-looking lines without their header
+        [[ $line =~ ^[[:space:]]*(•|◦)[[:space:]]Working.*esc\ to\ interrupt ]]
+        return
+    done
+    return 1
+}
 submit_key() {
     local r
-    r=$(row "$1") && [ "${r%% *}" = "›" ] && grep -Eq "$BUSY" <<<"$1" && { echo Tab; return; }
+    r=$(row "$1") && [ "${r%% *}" = "›" ] && codex_busy "$1" && { echo Tab; return; }
     echo C-m
 }
 PROMPT='Do you want to (proceed|make this edit|create|allow)|Would you like to (run|make|proceed)|Allow this read|Is this a project you created or one you trust|Press enter to confirm|(❯|›)[[:space:]]*[0-9]+\.[[:space:]]'

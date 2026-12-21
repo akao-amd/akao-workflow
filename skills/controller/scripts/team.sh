@@ -248,20 +248,54 @@ cmd_launch() {
         tmux new-session -d -s "$session" -n "$eng" -c "$dir" "$full"
     fi
     local rec
-    rec="$(now) $eng session=$session dir=$dir cmd=$cmd"
+    rec="$(now) $eng session=$session dirq=$(printf '%q' "$dir") cmd=$cmd"
     echo "$rec" >>"$t/launch.log"
     echo "launched: $rec"
 }
 
-# The last launch.log entry for <engineer>: prints session, dir and cmd, one per line.
+# Undo printf %q for a word of plain characters and backslash escapes; status 1 otherwise.
+unq() {
+    local w=$1 out="" c
+    [[ $w != *"'"* && $w != *'"'* && $w != '$'* ]] || return 1
+    while [ -n "$w" ]; do
+        c=${w:0:1}; w=${w:1}
+        if [ "$c" = '\' ]; then [ -n "$w" ] || return 1; c=${w:0:1}; w=${w:1}; fi
+        out+=$c
+    done
+    printf '%s' "$out"
+}
+
+# Set L_SESSION, L_DIR, L_CMD from <engineer>'s last launch.log entry. Entries name the
+# directory as `dirq=<%q word>`, which has no unescaped space, so the command (the rest of
+# the line) may contain anything, " cmd=" included. Older entries wrote `dir=<raw path>`:
+# for those the first " cmd=" ends the path.
 last_launch() {
-    local t=$1 eng=$2 line found=""
+    local t=$1 eng=$2 line found="" rest
     while IFS= read -r line; do
-        [[ $line =~ \ ${eng//./\\.}(\ respawn)?\ session=([^ ]+)\ dir=(.*)\ cmd=(.+)$ ]] || continue
-        found=$(printf '%s\n%s\n%s' "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" "${BASH_REMATCH[4]}")
+        [[ $line =~ ^[^\ ]+\ [^\ ]+\ [^\ ]+\ ${eng//./\\.}(\ respawn)?\ session=([^ ]+)\ (dirq?=.*)$ ]] ||
+            continue
+        L_SESSION=${BASH_REMATCH[2]}; rest=${BASH_REMATCH[3]}; found=1
+        if [[ $rest =~ ^dirq=((\\.|[^\\ ])+)\ cmd=(.+)$ ]]; then
+            L_DIR=$(unq "${BASH_REMATCH[1]}") || die "launch.log: cannot decode the directory of: $line"
+            L_CMD=${BASH_REMATCH[3]}
+        elif [[ $rest == dir=*" cmd="?* ]]; then
+            rest=${rest#dir=}
+            L_DIR=${rest%%" cmd="*}; L_CMD=${rest#*" cmd="}
+        else
+            die "launch.log: unreadable entry: $line"
+        fi
     done <"$t/launch.log"
-    [ -n "$found" ] || return 1
-    printf '%s\n' "$found"
+    [ -n "$found" ]
+}
+
+# Print the child processes' names of a live pane's process, "" if none; status 1 if the pane
+# or the process table cannot be read (callers then change nothing).
+pane_children() {
+    local pid=$1 table
+    [[ $pid =~ ^[1-9][0-9]*$ ]] || return 1
+    table=$(ps -e -o pid=,ppid=,comm=) || return 1
+    awk -v p="$pid" '$1 == p { seen = 1 } $2 == p { k = k (k ? "," : "") $3 }
+        END { if (!seen) exit 1; print k }' <<<"$table"
 }
 
 READY='^[[:space:]]*(│[[:space:]]*)?(>|›|❯)([[:space:]]|$)'
@@ -280,9 +314,9 @@ cmd_respawn() {
     check_name "$eng"
     [ -d "$t/$eng" ] || die "'$eng' is not an engineer of $t"
     [ -f "$t/launch.log" ] || die "no $t/launch.log: launch $eng with team.sh launch first"
-    local rec session dir cmd
-    rec=$(last_launch "$t" "$eng") || die "launch.log has no command for $eng"
-    { read -r session; read -r dir; read -r cmd; } <<<"$rec"
+    local rec session dir cmd L_SESSION="" L_DIR="" L_CMD=""
+    last_launch "$t" "$eng" || die "launch.log has no command for $eng"
+    session=$L_SESSION dir=$L_DIR cmd=$L_CMD
     [ -d "$dir" ] || die "workdir $dir is gone"
     check_key "$session" || [ "$force" = 1 ] || exit 1
 
@@ -291,20 +325,25 @@ cmd_respawn() {
         tmux list-windows -t "=$session" -F '#{window_name}' | grep -qxF -- "$eng"; then
         # The window runs "<cmd>; exec bash": while the agent (or a wrapper) runs, the pane's
         # shell has a child; after it exits, the pane is the idle bash, or dead.
-        local dead pid kids
-        read -r dead pid < <(tmux list-panes -t "$target" -F '#{pane_dead} #{pane_pid}' | head -n 1)
-        if [ "$dead" != 1 ]; then
-            kids=$(ps -o comm= --ppid "$pid" 2>/dev/null | paste -sd, -) || true
-            [ -z "$kids" ] ||
-                die "window $eng in $session still runs '$kids'; read it, and stop that agent first if it is stuck"
-        fi
+        local pane dead pid kids
+        pane=$(tmux list-panes -t "$target" -F '#{pane_dead} #{pane_pid}') ||
+            die "cannot read the panes of window $eng in $session; nothing changed"
+        read -r dead pid <<<"${pane%%$'\n'*}"
+        case $dead in
+            1) ;;
+            0) kids=$(pane_children "$pid") ||
+                   die "cannot tell whether window $eng in $session still runs an agent (pane pid '$pid'); nothing changed"
+               [ -z "$kids" ] ||
+                   die "window $eng in $session still runs '$kids'; read it, and stop that agent first if it is stuck" ;;
+            *) die "unexpected pane state '$pane' for window $eng in $session; nothing changed" ;;
+        esac
         tmux respawn-window -k -t "$target" -c "$dir" "$full"
     elif tmux has-session -t "=$session" 2>/dev/null; then
         tmux new-window -d -t "=$session:" -n "$eng" -c "$dir" "$full"
     else
         tmux new-session -d -s "$session" -n "$eng" -c "$dir" "$full"
     fi
-    rec="$(now) $eng respawn session=$session dir=$dir cmd=$cmd"
+    rec="$(now) $eng respawn session=$session dirq=$(printf '%q' "$dir") cmd=$cmd"
     echo "$rec" >>"$t/launch.log"
     echo "respawned: $rec"
 
