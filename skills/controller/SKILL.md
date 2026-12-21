@@ -317,6 +317,9 @@ Engineers develop or review for you on the console
 - **The opening message** names `$AKAO_REPO_ROOT/CLAUDE.md`, the engineer role, the
   brief path and the ping target. An ACK naming the brief version, model and working
   directory should follow within minutes; without one, look at the window, then relaunch.
+  Your pane is `$TMUX_PANE` (e.g. `%6`). Never derive it from a target-less `tmux display -p`:
+  an agent's shell has no pane tty, so tmux answers with the active pane of the window the
+  user is viewing (ww52 pr_renewer 010: an hour of team pings went to another controller).
 - **Brief**: the user's goal in their words; what to read first; one owner per
   assignment and its write scope; worktrees; review pairs (prefer the other model
   family); grants (GPUs or a helper script, pushes) or their absence; the clock; deliverables.
