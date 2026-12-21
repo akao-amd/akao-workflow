@@ -186,9 +186,8 @@ Check `sglang ok: ... imports from the tree`, A-B-A A2/A1 near 1.0, and a clean
 `git -C <tree> status --untracked-files=no`. Remove the disposable container
 with `docker rm -f` afterward.
 
-Historical ww42 smoke covered SGLang and AITER on gfx950. Triton's trial was
-manually keyed for gfx950; the shipped source recipe remains gfx1250-only.
-Those timings/throughput are historical, not validation of today's build.
+The shipped Triton source recipe remains gfx1250-only. Historical smoke results
+are in [stack smoke](accident_story.md#ww42-stack-smoke); they do not validate today's build.
 
 ## 3. Environment: `akao doctor`, `oaka doctor` (seconds, read-only)
 

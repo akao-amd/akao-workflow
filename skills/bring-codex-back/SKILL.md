@@ -35,7 +35,7 @@ not an old availability list.
 | `BadRequest ... Invalid value: 'custom'` (o3) | o3 rejects freeform apply_patch. Unset it in o3's catalog entry (2b). |
 | `codex exec` works after edits, but the TUI retains the error | The daemon still holds old config/catalog. Restart it, then the TUI (2d–2e). |
 | `invalid_encrypted_content` on every turn of a session that worked earlier; `continue` or resume fails the same way | The conversation holds encrypted reasoning items that another gateway deployment cannot decrypt. Configuration is fine. Start a fresh session with the same command (for a tmux agent, `tmux respawn-window -k` with the original launch command) and re-send its brief; state must already be in files. |
-| Shell works, but repeated `true`, `echo` or `sleep` prevents completion | The newer-model `model_messages.instructions_template` requests commentary updates every 30s. gpt-5-codex imitates them with no-op commands. Observed in `codex exec`, not the TUI; see "Optional: the `true` loop". |
+| Shell works, but repeated `true`, `echo` or `sleep` prevents completion | The newer-model `model_messages.instructions_template` requests commentary updates every 30s. gpt-5-codex imitates them with no-op commands (`codex exec` diagnosis; [no-op loop](../../accident_story.md#codex-exec-noop-loop)). See "Optional: the `true` loop". |
 
 ## 1. Diagnose (read-only)
 
@@ -162,7 +162,7 @@ Inspect the target pane/process first, send a shell/listing request literally,
 submit separately with C-m, then capture its response. Use the brief's tmux-send
 helper where available; verify real output and inspect recent tool calls with diagnose.py.
 
-## Pitfalls met while doing this
+## Recovery safeguards
 
 - **Separate text and submission.** Use literal text then C-m in another call;
   verify delivery with a capture. A combined send can paste the Enter itself.

@@ -69,7 +69,7 @@ recipes, A-B-A interpretation and bisect steps. Worker rules:
 - **The InferenceX client policy is fixed.** Anything beyond ISL/OSL, concurrency, range
   ratio and repeats goes through `off_spec` (results marked `OFFSPEC`); never call
   `bench_serving` yourself.
-- **Report a fixed-seq point's first run** (`summary.csv`; norm since 10-23).
+- **Report a fixed-seq point's first run** (`summary.csv`; [first-run](../../accident_story.md#ww43-first-run)).
   Keep default `repeats = 1` unless the brief asks for more. Later runs are raw data,
   never the reported number, average or median: prefix caching can skip run 2's prefill.
   Verify that run 1 also avoided cached prefill (`#cached-token` in the server log).
@@ -135,7 +135,7 @@ It defines identity, hook checks, creation/amendment and lease guards.
 
 ## Usability, then correctness, then performance
 
-Judge every result and report in this order (user, 12-01):
+Judge every result and report in this order ([stability](../../accident_story.md#ww49-stability-reporting)):
 
 - **Usability**: every server, test and run starts, serves and ends as designed.
   Hangs, crashes, watchdog kills, GPU faults, OOMs, unfinished clients and manually
@@ -143,7 +143,7 @@ Judge every result and report in this order (user, 12-01):
   message and RESULT/REPORT, with server trees/SHAs, mode (graph/eager, mixed chunk
   on/off), shape, time and last log line. State whether the **production configuration**
   (filed profile, graph mode) was involved and what run would implicate or clear it.
-  Do not bury it below results or dismiss it as diagnostic-only (ww49).
+  Do not bury it below results or dismiss it as diagnostic-only.
 - **Correctness**: pass the requested gates (GSM8K, exactness, trace/dispatch checks)
   and supply controls. A claim that B differs from A needs an A/A repeat to establish
   noise; disclose its absence in the verdict. Gates, pins, fixtures and claim labels
@@ -154,7 +154,7 @@ Judge every result and report in this order (user, 12-01):
 ## Never wait blind
 
 Long jobs—server startup, benchmarks, sweeps, test suites—need liveness checks, not just
-completion checks (ww49).
+completion checks ([monitoring](../../accident_story.md#ww49-monitoring-delays)).
 
 - Wait within your turn using a bounded loop that exits on success, failure **or
   stall**: no server-log/output growth for 10 minutes, a vanished process, or idle
@@ -163,12 +163,13 @@ completion checks (ww49).
   and no wake-up.
 - At **every check**, map each live server's PID/port to its current log
   (`/proc/<pid>/fd/1,2` or its job log). Test new watchers against a finished-job-then-next-job
-  sequence so they never follow an old log and kill the next healthy server (ww49).
+  sequence so they never follow an old log and kill the next healthy server
+  ([watchers](../../accident_story.md#ww49-stale-watcher)).
 - Treat a stall as a stability event. Capture final log lines and process states,
   stop the job as the request directs, and report `STABILITY:` immediately.
 - Write the result as soon as the job ends, then start the next queued item.
-- Never attach py-spy or a debugger mid-run (REQ_15 hung afterward). Diagnose from
-  logs or after the server stops.
+- Never attach py-spy or a debugger mid-run. Diagnose from logs or after the server
+  stops ([debugger](../../accident_story.md#req15-midrun-debugger)).
 
 ## Artifacts
 
@@ -190,12 +191,9 @@ Keep enough evidence for another person to understand and rerun the task.
   `CLAUDE_CODE_MESSAGING_TOKEN`; child processes inherit them. Record only an allowlist
   of relevant server variables (`SGLANG_*`, `AITER_*`, `HIP_*`, `HSA_*`, `ROCR_*`,
   `TRITON_*`, `PYTHONPATH`, ...). Never save unfiltered `env`, `/proc/<pid>/environ`
-  or `docker inspect`. Check copied scripts too: a reused snapshotter exposed five
-  secrets in `server_envs/` across three boxes (ww43). Mask exposed artifact values
+  or `docker inspect`. Check copied scripts too
+  ([snapshot](../../accident_story.md#ww43-secret-snapshot)). Mask exposed artifact values
   with `<masked>` where you may write; report locations you cannot edit.
-- **`english.md`**: the user is improving their English. For genuinely awkward prompt
-  phrasing, quietly append `Original / Better / Why`, one line each. Never interrupt
-  the task or correct the user's English in replies unless asked.
 
 ## Local callbacks
 

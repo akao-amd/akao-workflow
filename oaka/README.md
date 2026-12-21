@@ -10,6 +10,7 @@ This reference covers commands, generated artifacts and field semantics. The
 defines agent responsibilities, including what not to hand-write and when to ask.
 [Shared rules](../CLAUDE.md#where-you-are) define artifact ownership and layout;
 [developer invariants](../DEVELOPMENT.md#oaka-invariants) govern implementation changes.
+Design reasons are in [SPEC](../SPEC.md#measurements).
 
 ```
 $AKAO_REPO_ROOT/oaka/
@@ -76,6 +77,9 @@ or without `AKAO_ARTIFACT_ROOT`, use the step's `logs/cache_<name>/`.
 `step.sh` removes caches after stopping servers unless `keep_caches = true`,
 for example to inspect generated kernels. Plan or profile environment entries
 can redirect caches, including to a shared warm cache.
+See the [cache rationale](../SPEC.md#measurements).
+See [cache contamination](../accident_story.md#ww42-shared-compile-caches) and
+[journal caches](../accident_story.md#1101-journal-caches).
 
 Readiness means SGLang's ready log line, HTTP 200 from `GET /health` for vllm/ATOM,
 or HTTP 200 from a one-token `POST /generate` through a PD router. Routers start
@@ -88,6 +92,8 @@ after 60 s to surviving owned group members, including children of a dead leader
 It allows up to 60 s more for exit: 120 s total, with survivors named. Linux
 Python pidfd APIs are required (`oaka doctor`'s `pidfd` check). Unknown ownership
 fails the step and retains caches and `logs/.server_ownership.*`.
+See the [ownership rationale](../SPEC.md#measurements).
+See [unsafe teardown](../accident_story.md#ww43-unsafe-teardown).
 
 ### Output and exit codes
 
@@ -160,6 +166,7 @@ Client policy is fixed; the plan exposes only supported variations.
 `vllm`, tokenizer set to the model path, model set to the served name, and
 10 prompts per concurrency. Warmups, `--ignore-eos`, request rate and percentiles
 follow InferenceX policy.
+See [client-policy drift](../accident_story.md#ww41-client-policy-drift).
 
 Each point runs `repeats` times (default 1), consecutively on the same server.
 **The first run is the reported measurement** in `summary.csv`, the gate and
@@ -168,15 +175,17 @@ InferenceX's published window: one scored burst after in-client warmup, includin
 full prefill.
 
 Later repeats remain raw data: seeded prompts can reuse prefix/radix cache and
-skip prefill, or benefit from kernels compiled on run 1. Historical evidence and
-the superseded reporting norm are in [SPEC.md](../SPEC.md#decisions).
+skip prefill, or benefit from kernels compiled on run 1
+([first-run](../accident_story.md#ww43-first-run)).
 
 ### Accuracy gate
 
+Use `sgl-eval`, never `sglang[test]`, which can install PyPI SGLang over the image's.
 `gsm8k` runs `sgl-eval run gsm8k` with temperature 1.0, top-p 1.0, seed 42,
 8192 maximum tokens and 64 threads. `num_examples = N` limits it to N questions
 (`--num-examples`) for start-up smoke checks of flag variants; such a score is a
 smoke result, not the full gate.
+See the [measurement rationale](../SPEC.md#measurements).
 
 ### Lockstep clients
 
@@ -186,6 +195,7 @@ the same `lockstep` name. At the first such client's position in the plan,
 `step.sh` starts the group together and synchronizes every repeat of every point.
 Clients wait in `logs/lockstep_<name>/`; a faster server idles until the slowest
 run ends.
+See [idle-neighbour measurements](../accident_story.md#1019-idle-neighbour).
 
 Use one client per server with identical `isl_osl`, `conc` and `repeats`.
 If one fails, the others stop before their next run. Each retains its own
@@ -200,9 +210,10 @@ A `trace` client captures steady-state SGLang GPU traces for Chrome/Perfetto,
 one file per TP rank. Capture policy is fixed; the
 [profiling procedure](../skills/worker/profiling.md#standard-capture)
 explains its rationale and verification.
+Former copied drivers: [trace drivers](../accident_story.md#ww42-trace-drivers).
 
 - Only SGLang servers are supported. oaka sets `SGLANG_PROFILE_V2=1` so captures
-  respect stages; v1 ignores stages and can overwrite prefill traces. It also
+  respect stages ([V1 overwrite](../accident_story.md#profiler-v1-overwrite)). It also
   sets `SGLANG_ADMIN_API_KEY=oaka-trace-local`, sent by the driver and probe as
   `Authorization: Bearer`. Since
   [SGLang change 52929](https://github.com/sgl-project/sglang/pull/52929),
@@ -214,7 +225,8 @@ explains its rationale and verification.
   throwaway requests: captures end at the next stage change, `num_steps = 9`
   records 10 steps, and traces contain GPU kernels. On torch 2.12 / ROCm 10.1,
   traces contain CPU events only unless SGLang includes
-  [change 44292](https://github.com/sgl-project/sglang/pull/44292) (seen 2026-ww43). Probe failure
+  [change 44292](https://github.com/sgl-project/sglang/pull/44292)
+  ([CPU-only traces](../accident_story.md#ww43-cpu-only-traces)). Probe failure
   stops the client before any benchmark run (exit 1).
 - Each point gets a warm run of the compiled InferenceX fixed-seq point
   (10 prompts per concurrency), then up to three profiled passes driven by
@@ -229,8 +241,8 @@ explains its rationale and verification.
 - The only trace `off_spec`, `off_spec = { skip_warm = true }`, skips the warm
   run but preserves probing, flushing and capture policy. Results use
   `<point>_OFFSPEC` and contain no `warm.json`, so no throughput measurement
-  is available. This supports hang investigations and long contexts; the
-  2026-11-30 1M-token investigation recorded a warm run taking about two hours.
+  is available. This supports hang investigations and long contexts
+  ([long warm run](../accident_story.md#1130-long-warm-run)).
 - Point artifacts are `<client>/<point>/warm.json` (the throughput to quote),
   `traces/`, `pass<N>/` (profiled results/logs), `state.json` (capture files,
   steps, bs, toks and whether used), and `record.json` (events with completion
@@ -248,6 +260,7 @@ The **stack** selects the source trees of Python packages imported by servers.
 The worker container has one venv: stack changes are plan-wide and affect every
 process in that container. `stack.sh` refuses to run while a SGLang, vllm or
 ATOM server is running. Packages omitted from the plan remain unchanged.
+See the [stack rationale](../SPEC.md#source-stacks).
 
 ```toml
 [stack.sglang]
@@ -281,6 +294,9 @@ For each package, in `stacks.toml` order, `stack.sh`:
 4. Restores files listed in `restore`, including on failure and Ctrl-C.
 5. Verifies the requested git commit and that `import <module>` resolves inside
    the tree.
+
+Verify import path and git HEAD rather than `__version__`; setuptools_scm can
+mislead across a fetch. Every server script prints `pip show` for the record.
 
 Installation always runs; there is no "already installed" shortcut.
 
@@ -318,6 +334,7 @@ fails; infrastructure failures are not regression verdicts. Measurements go to
 goes to `results/bisect/bisect.log`. At completion, the bisect is reset and the
 resulting tree reinstalled so the venv matches it. After Ctrl-C, the recovery
 command is printed instead.
+See [recorded measurements](../accident_story.md#ww40-bisect-measurements).
 
 ### Stack toolchain
 
@@ -361,6 +378,7 @@ tree = ["**/__pycache__"]          # globs in the tree; only paths git ignores, 
 Operations required on every install, such as purging stale eggs or moving a
 shadowing directory, belong in `install`, not `clean`. File order is dependency
 order: `triton`, then `aiter` (built against that Triton), then `sglang`.
+See [install-state cleaning](../accident_story.md#stack-install-state).
 
 Per-architecture recipes are selected by the plan's GPUs. `oaka check` fails if
 no recipe matches, such as `[stack.triton]` on gfx950. `stack.sh` also refuses
@@ -375,6 +393,7 @@ an image whose `GPU_ARCH_LIST` names another architecture.
   `/etc/bash.bashrc` adds `/sgl-workspace/aiter` to PYTHONPATH, overriding an
   installed package, so `pythonpath = "."` puts the selected tree first.
   Image AITER patches are not reapplied; commit required patches in your tree.
+  See [prebuilding](../accident_story.md#aiter-prebuild).
 - `triton`: gfx1250-only source build following its image. gfx942/gfx950 images
   supply a wheel without a source tree, so no recipe is provided. The build
   needs network access; the image's version is recorded in package state.
@@ -388,6 +407,8 @@ A **suite** names a benchmark matrix: server/GPU layouts, ISL/OSL pairs,
 concurrencies and an optional gsm8k gate. A profile defines what is served;
 a suite defines what is measured, keeping named suites consistent across remote
 hosts and recipes.
+See the [suite rationale](../SPEC.md#recipes-and-mirrors).
+See [matrix drift](../accident_story.md#1026-suite-drift).
 
 `oaka draft --suite <s> --profile <p> --gpus <...>` writes one ordinary plan per
 layout at `<dir>/<layout>/plan.toml`. Check, compile and run layouts sequentially
@@ -446,10 +467,12 @@ the remote host's network.
 
 ## Profiles (`profiles/<model>/<recipe>.toml`)
 
-The library is the single source of server recipes; the former sglang-dev
-profiles were migrated here. Edit profiles directly or use `oaka profile save`.
+The library is the single source of server recipes. Edit profiles directly or use
+`oaka profile save`.
 They are git-tracked changes in the worker's own clone; commit them and hand them
 back under the [tool-fix rules](../CLAUDE.md#fixing-the-tools).
+See the [recipe rationale](../SPEC.md#recipes-and-mirrors).
+Former external libraries: [profile delivery](../accident_story.md#profile-library-delivery).
 
 Profile names are `<model>/<recipe>`, with `<model>` shorthand for
 `<model>/base`. A variant is `<model>/<recipe>:<variant>`. Mirror imports use
@@ -461,6 +484,7 @@ contains the actual filesystem path.
 `ww*` directories. Its only profile reference is `extends`, resolving another
 library profile; no external provenance path is allowed. Record sources,
 measurements and reasons for flags as `#` comments. `origin` is rejected.
+See [external provenance](../accident_story.md#ww41-profile-provenance).
 
 ```toml
 # <what this recipe is, where it came from, what it measured, why each flag is here>

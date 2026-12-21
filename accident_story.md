@@ -182,3 +182,370 @@ are told once, in [Worker and references](#ww49-stability-reporting) and
 [monitoring delays](#ww49-monitoring-delays).
 
 ## Worker and references (skills/worker, README, oaka/README, DEVELOPMENT, TEST)
+
+<a id="ww49-stability-reporting"></a>
+### ww49: Eager-server hangs were obscured in reports
+
+On December 1, 2026, three eager-server hangs were obscured in reporting. The user
+required usability, correctness and performance to be judged in that order. The
+baseline controller rule records the three hangs; it does not quantify their GPU
+cost. Calling a failure diagnostic-only did not establish whether production
+configuration was implicated.
+
+Rules: `skills/worker/SKILL.md: Usability, then correctness, then performance` keeps
+STABILITY in the first line, the server trees/SHAs, mode, shape, time and last log
+line, production-configuration involvement, and the run needed to implicate or clear
+it. The controller's stability-first rule covers the corresponding user update.
+
+<a id="ww49-monitoring-delays"></a>
+### ww49: Completion-only monitoring delayed intervention
+
+Missed window and liveness checks delayed hangs, results and reviews by 20–53
+minutes in ww49. Output files alone did not show whether a worker was active or
+would wake up. The baseline does not assign each delay to a particular job.
+
+Rules: `skills/worker/SKILL.md: Never wait blind` requires bounded checks that stop
+on success, failure or stall, or a completion wake-up; no turn ends with unwatched
+running work. Stalls are stability events and results are written immediately.
+The controller checks a stalled worker after ten minutes.
+
+<a id="ww49-stale-watcher"></a>
+### ww49: A watcher followed the previous server's log
+
+A watcher followed an old log after one job finished and the next started, and
+killed the next healthy server. The worker rule retains the finished-job-then-next-job
+test. The baseline gives ww49 as the incident tag, without a task path or elapsed cost.
+
+Rule: `skills/worker/SKILL.md: Never wait blind` maps each live server's PID/port to
+its current output at every check and tests that transition before trusting a watcher.
+
+<a id="1130-long-warm-run"></a>
+### 11-30: A long-context hang investigation spent two hours warming up
+
+The November 30, 2026, 1M-token investigation recorded a warm run taking about two
+hours before the captures needed for the hang investigation. SPEC identifies the
+historical run as `pr53784 0001`; that locator is retained as provenance, not a grant
+to open another archive directory.
+
+Rules: `oaka/README.md: GPU traces` and `skills/worker/profiling.md: Use a trace client`
+allow only the explicit `off_spec = { skip_warm = true }` exception. Probe, flushing
+and capture policy still apply; artifacts are OFFSPEC and provide no throughput number.
+
+<a id="ww45-root-owned-writes"></a>
+### ww45: Login-owned writes failed against worker-created paths
+
+On 03-f3, host writes failed after workers created root-owned paths. GB300 trays
+and e21-13 supplied Docker-group access rather than passwordless sudo; the baseline
+records no elapsed cost. Rules: `README.md: akao init` and `DEVELOPMENT.md: akao
+design invariants` use noninteractive root/sudo/Docker-helper escalation, mount
+only host_home in the helper, and fall back to the login's permissions with clear failures.
+
+<a id="1101-journal-caches"></a>
+### 11-01: Compile caches polluted journal records
+
+Compile caches stored with task evidence polluted records and could survive killed
+steps. The November 1 change placed them in misc, mirroring each plan path; the
+baseline SPEC gives no size or elapsed cleanup cost. Rule: `oaka/README.md: Generated
+scripts` and `DEVELOPMENT.md: Server ownership and caches` retain empty startup
+caches and removal only after verified teardown, unless keep_caches is requested.
+
+<a id="1031-resident-agent"></a>
+### 10-31: An in-container agent was unwatched and tmux failed to start
+
+The former resident Claude agent was unused and unwatched. Its tmux also exited
+127 when `rocm/sgl-dev:v0.5.23-rocm724-mi35x-20261031` shadowed system libtinfo.
+The baseline SPEC records no elapsed cost. Rule: `README.md: akao init` starts no
+resident agent; interactive workers run in console tmux and headless requests
+remain separate conversations.
+
+<a id="1026-suite-drift"></a>
+### 10-26: Retyped benchmark matrices drifted across recipes and boxes
+
+The user's standard sweep (TP1, TP1x2, TP2 on one physical GPU; 1k/1k, 8k/1k,
+70k/300; concurrency 4–64) drifted as agents retyped it. The baseline records no
+measured rework time. Rule: `oaka/README.md: Suites` fixes the matrix in a named
+suite and expands one ordinary plan per layout; recipe differences live in variants.
+
+<a id="ww43-first-run"></a>
+### ww43: Later repeats measured cached or warmer work
+
+The October 22 norm reported run 2. On m12-33 (MI355X), prefix caching skipped
+prefill in 23 of 30 points; 70000/300 points were 3–4× faster. With prefix caching
+off, h13-17 still ran 14–44% faster at concurrency 4 through warmer compilation.
+The user replaced that norm on October 23, 2026. These are historical observations
+from `SPEC.md: Decisions`, not current performance claims.
+
+Rules: `skills/worker/SKILL.md: Servers, benchmarks, other revisions, A-B-A, bisect`
+and `oaka/README.md: Fixed-sequence throughput` report the first run; later repeats
+are raw data, never substitute means or medians. Check run 1 for cached prefill.
+Lockstep reports the slowest server's first run.
+
+<a id="ww43-secret-snapshot"></a>
+### ww43: A reused environment snapshotter exposed five secrets
+
+A copied snapshot script saved five inherited secrets in `server_envs/` across
+three boxes. The worker skill names the possible variables: GH_TOKEN,
+AMD_LLM_API_KEY, ANTHROPIC_API_KEY, ANTHROPIC_CUSTOM_HEADERS and
+CLAUDE_CODE_MESSAGING_TOKEN. The baseline records exposure scope, without a
+measured remediation time. No secret values belong in this story.
+
+Rule: `skills/worker/SKILL.md: Artifacts` prohibits whole environment dumps, uses
+an allowlist of relevant server variables, checks copied scripts, masks exposed
+values where the worker may write, and reports locations it cannot edit. Shared
+credential rules remain in CLAUDE.md.
+
+<a id="ww43-cpu-only-traces"></a>
+### ww43: Profiler output contained no GPU kernels
+
+Runs 1042/1043 exposed CPU-only traces on Torch 2.12 / ROCm 10.1. The required
+SGLang fix is sgl-project/sglang#44292: child processes inherit
+`ROCPROFILER_REGISTER_LIBRARY`. The baseline records no elapsed cost. A trace
+file's existence did not establish that GPU work was captured.
+
+Rules: `skills/worker/profiling.md: Profiler V2` and `oaka/README.md: GPU traces`
+require a live profiler/GPU-kernel probe before any benchmark run; incompatible
+behavior stops the client with exit 1. Version and fix requirements remain in
+the reference rather than being hidden in this story.
+
+<a id="ww43-cuda-span-counts"></a>
+### ww43: One CUDA prefill step had 37 GPU spans
+
+GB300 gpt-oss 8k prefill produced 37 GPU spans for one step in
+`1024_trace_tp2/0001`. Counting GPU annotations as steps therefore overstated
+capture completeness. The baseline gives ww43 and the run locator, with no
+elapsed cost; the locator is not permission to read that archive path.
+
+Rule: `skills/worker/profiling.md: Verify every trace` counts CPU
+`user_annotation` step spans, independently spot-checks files, and forbids halving
+a plain grep count. GPU spans remain one per step on ROCm but can split on CUDA.
+
+<a id="ww43-unsafe-teardown"></a>
+### ww43: Serving review exposed unsafe PID and process-group cleanup
+
+The GPT-OSS serving review found PID/PGID reuse and unowned-survivor risks in
+bare-PID/negative-PGID teardown. A late signal could hit another user's process;
+survivors could overlap the next install or measurement. SPEC records review
+findings, not evidence that those harms occurred. Rules: `oaka/README.md: Generated
+scripts` and `DEVELOPMENT.md: Server ownership and caches` keep identity validation,
+pidfds, owned-child cleanup, bounded grace and failure on unverified cleanup.
+
+<a id="1019-idle-neighbour"></a>
+### 10-19: Sequential clients missed concurrent server load
+
+A TP1x2 layout measured one idle-neighbour server at a time. Two workers implemented
+concurrent measurement differently around oaka, one with a patch and one with a
+hand-copied step. The baseline gives no numerical measurement error. Rule:
+`oaka/README.md: Lockstep clients` starts each point/repeat together and reports the
+slowest server's first run.
+
+<a id="ww42-stack-smoke"></a>
+### ww42: Stack smoke validated only the tested package and architecture
+
+Historical smoke covered SGLang and AITER on gfx950. Triton's gfx950 trial was
+manually keyed; it did not validate the shipped gfx1250-only source recipe on
+gfx950. The baseline TEST.md retained no individual timing or throughput values.
+
+Rule: `TEST.md: Stack smoke` keeps the disposable-container procedure and pass
+checks. Historical results do not validate the current build; the shipped Triton
+source recipe remains gfx1250-only.
+
+<a id="ww42-trace-drivers"></a>
+### ww42: Copied trace drivers coupled tasks to changing profiler internals
+
+The `1014_prof_mi355` / `3029–3032` practice required about 500 copied driver lines
+per task, coupled to changing InferenceX interfaces and profiler rules. Strict
+profile adherence also blocked setting the required profiler environment. Rule:
+`oaka/README.md: GPU traces` centralizes the client and live probe; oaka owns
+SGLANG_PROFILE_V2, capture policy and the explicit incompatible-revision stop.
+
+<a id="ww42-shared-compile-caches"></a>
+### ww42: Layouts reused earlier kernels through shared caches
+
+Shared compile caches let later layouts reuse earlier kernels, confounding
+comparisons; random-length requests could still compile during measurement after
+repeated-prompt warmup. The baseline SPEC gives no magnitude. Rule:
+`oaka/README.md: Generated scripts` starts each server with empty private caches;
+shared warm-cache reuse requires a plan/profile override.
+
+<a id="1009-root-drift"></a>
+### 10-09: Re-derived week roots disagreed with an existing worker
+
+Roots re-derived from the current week gave a worker used across the boundary two
+candidate roots; the derived ISO week also disagreed with the user's label
+(ww41 versus ww42 on October 9, 2026). The baseline gives no measured loss. Rules:
+`README.md: State` and `DEVELOPMENT.md: Runtime state` pin each worker's existing
+root independently of the controller's variable and reject incompatible mounted years.
+
+<a id="ww41-client-policy-drift"></a>
+### ww41: Three InferenceX-labelled scripts used different client policies
+
+Three scripts claiming InferenceX methodology used 4× versus 10× prompts per
+concurrency and range ratios 0.8 versus 1.0. The baseline does not quantify their
+throughput discrepancy. Rule: `oaka/README.md: Fixed-sequence throughput` and
+`skills/worker/SKILL.md: Servers, benchmarks, other revisions, A-B-A, bisect` keep
+the client's policy fixed and label explicit deviations OFFSPEC.
+
+<a id="ww41-profile-provenance"></a>
+### ww41: A profile's provenance path did not exist on another box
+
+An `origin = "/2026/ww41/..."` field pointed at nothing on h21-17 because the library
+was delivered without the console archive. The baseline gives no elapsed cost.
+Rule: `oaka/README.md: Profiles` allows only library-internal extends references;
+sources and history stay in comments, and origin fields are rejected.
+
+<a id="image-entrypoint"></a>
+### image-entrypoint: vllm interpreted sleep as a model and removed the worker
+
+The image's vllm serve entrypoint interpreted sleep as a model, exited, and let
+--rm remove the container. SPEC retains no date or elapsed cost. Rule:
+`DEVELOPMENT.md: init.rs — worker setup` overrides the entrypoint with sleep infinity
+and uses --init to reap orphans; actual work runs through exec.
+
+<a id="infx-client-drift"></a>
+### infx-client: Clone-once setup left different benchmark clients on boxes
+
+Clone-once behavior silently left boxes running different InferenceX clients.
+The baseline does not date or quantify the discrepancy. Rule: `README.md: akao init`
+normally refreshes the shared checkout while preserving uncommitted/local-main work;
+keep-infx verifies an existing checkout without changing another worker's measurement.
+
+<a id="stack-install-state"></a>
+### stack-install: Cleaning an egg without rebuilding broke imports
+
+The first design treated eggs and easy-install.pth lines as disposable clean
+state. Removing an egg without rebuilding broke imports. The baseline gives no
+date or measured cost. Rule: `oaka/README.md: Package recipes` rebuilds installation
+state inside install mechanics; clean covers disposable caches.
+
+<a id="stack-clean-glob"></a>
+### stack-clean: A glob pathspec removed an unrelated ignored build directory
+
+Using git clean -X with a glob pathspec also removed an unrelated ignored build
+directory. SPEC records no size or elapsed rebuild cost. Rule:
+`DEVELOPMENT.md: Traces, stacks and test isolation` bounds cache globs and deletes
+only ignored tree paths containing no tracked file.
+
+<a id="stack-blanket-reset"></a>
+### stack-reset: The former install reset could silently erase a user patch
+
+install_tree.sh used a blanket git checkout -- . before installation. That
+operation removes user patches; SPEC gives no particular lost patch or elapsed
+cost. Rule: `DEVELOPMENT.md: Traces, stacks and test isolation` prohibits resetting
+tree files, blocks revision checkout over modified tracked files, and restores
+only recipe-declared edits.
+
+<a id="init-late-validation"></a>
+### init-validation: Late root adoption left unused host directories
+
+Adopting an existing container's root after host writes left unused directories.
+An image-B mirror brief could also be delivered into an image-A container. The
+baseline states the validation defect without a run locator or cost. Rule:
+`README.md: akao init` validates existing image/root/mount compatibility before
+host-side changes.
+
+<a id="profile-library-delivery"></a>
+### profile-library: External libraries had no handoff and init overwrote recipes
+
+Old box-local libraries had no route back to the controller and could be silently
+overwritten by init. The sglang-dev skill's profiles/*.sh were converted into the
+library in ww41; those skill-local recipes were retired. The baseline gives no
+count of lost recipes. Rules:
+`oaka/README.md: Profiles` keeps recipes in the worker's versioned clone for normal
+commit/patch handoff; `DEVELOPMENT.md: Backlog` retains recovery before deleting
+legacy copies.
+
+<a id="ww40-bisect-measurements"></a>
+### ww40: Recorded measurements exposed a bimodal regression
+
+A bimodal measurement column supported identifying a single-step regression in
+ww40. SPEC does not retain the values, run locator or elapsed cost. Rule:
+`oaka/README.md: Bisect` records each commit's measurements as well as verdicts,
+stops if recording fails, and uses gates rather than infrastructure failures.
+
+<a id="aiter-prebuild"></a>
+### aiter-prebuild: Prebuilding kernels made each revision install expensive
+
+SPEC records that prebuilding AITER kernels could spend hours on each bisect step.
+The recipe deliberately JIT-builds the same kernels instead and does not reapply
+image patches tied to one commit to arbitrary revisions. No precise installation
+timing or dated run is retained. Rule: `oaka/README.md: Package recipes` keeps those
+deliberate deviations and architecture-specific dependency order in the recipe.
+
+<a id="req15-midrun-debugger"></a>
+### REQ_15: A run hung after debugger attachment
+
+REQ_15 hung after py-spy or a debugger was attached mid-run. The worker rule
+records that sequence; it does not establish a causal diagnosis, date or elapsed
+cost. Recovery must not turn instrumentation itself into another disturbance
+of a live measurement.
+
+Rule: `skills/worker/SKILL.md: Never wait blind` prohibits mid-run attachment;
+diagnose from logs or after the server stops.
+
+<a id="profiler-v1-overwrite"></a>
+### profiler-v1: Stage classification could overwrite a prefill trace
+
+V1's by-stage profiler ignored `profile_stages`. A prefill inside a decode capture
+could make it write under the prefill name, overwriting that trace. The baseline
+profiling procedure checked SGLang source at d1357bf87b; it retains no date or
+quantified loss for this failure.
+
+Rules: `skills/worker/profiling.md: Profiler V2` and `oaka/README.md: GPU traces`
+require SGLANG_PROFILE_V2=1 and a live check of stage behavior and GPU kernels.
+Capture counts, options, timing, retries and failure exits stay in those references.
+
+<a id="claude-add-dir-trust"></a>
+### claude-add-dir: Directory trust prompts repeated during worker launch
+
+Claude Code 2.1.327 repeatedly showed "Adding a new directory" with `--add-dir`.
+The baseline README records that symptom and version, without a date or measured
+delay. Init alone did not suppress the clone's trust prompt.
+
+Rule: `README.md: akao open` documents the best-effort update to
+`projects[<clone>].hasTrustDialogAccepted`, preserving other keys. The controller
+still handles task-folder trust and the first message under window ownership rules.
+
+<a id="runtime-group-term"></a>
+### runtime-group-term: Group TERM looked like a scheduler crash
+
+Historical runtime failures included group TERM: it reached SGLang's scheduler
+before the leader and appeared as a crash. The baseline developer guide records
+the failure class without a run locator, date or elapsed cost.
+
+Rules: `DEVELOPMENT.md: Server ownership and caches` sends TERM only to the
+validated leader, then KILL to surviving owned members after 60 seconds, including
+children whose leader died, with another 60 seconds for driver cleanup. Runtime
+stand-ins test generated Bash as required in `Runtime test lessons`.
+
+<a id="runtime-ctrl-c-tee"></a>
+### runtime-ctrl-c-tee: Ctrl-C and the logging pipe broke cleanup
+
+The developer guide lists Ctrl-C/tee among prior runtime failures and identifies
+SIGPIPE during cleanup as the failure the logging rule prevents. It records no
+particular run, date or elapsed cost.
+
+Rules: `DEVELOPMENT.md: Server ownership and caches` keeps tee ignoring INT;
+`Runtime test lessons` requires generated-script tests and an interrupt test in
+a process group with default SIGINT.
+
+<a id="runtime-stale-summary"></a>
+### runtime-stale-summary: Generated runs retained stale summary points
+
+The developer guide lists stale summary points among prior runtime failures.
+The baseline does not retain the run, exact stale rows, date or elapsed cost.
+
+Rule: `DEVELOPMENT.md: Runtime test lessons` requires testing generated Bash and
+extending runtime stand-ins for behavior changes. `oaka/README.md: Output and
+exit codes` retains the rerun/overwrite and first-repeat summary semantics.
+
+<a id="codex-exec-noop-loop"></a>
+### codex-exec: Commentary instructions led to a no-op loop
+
+gpt-5-codex imitated a newer model's request for commentary every 30 seconds by
+repeating true, echo or sleep rather than completing the task. The baseline
+recovery manual records this in `codex exec`, not the TUI, without a run date or
+quantified delay. Shell output itself worked.
+
+Rules: `skills/bring-codex-back/SKILL.md: Symptoms → cause` keeps the exec diagnosis;
+`Optional: the true loop` requires user agreement before editing the model's
+system prompt, a catalog backup, edits limited to that model, and daemon/TUI reload.

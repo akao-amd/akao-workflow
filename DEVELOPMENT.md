@@ -56,11 +56,12 @@ Keep each instruction in one primary location and link to it elsewhere:
 - [README.md](README.md): akao usage and controller deployment.
 - [oaka/README.md](oaka/README.md): oaka commands, plans and library fields.
 - [TEST.md](TEST.md): validation procedures and coverage.
-- [SPEC.md](SPEC.md): intent, decisions with reasons and open designs, not how-to.
+- [SPEC.md](SPEC.md): short on-demand design rationale, not how-to.
 - `skills/<role>/SKILL.md`: role-specific operating procedures.
 
 When a design ships, move its how-to into the relevant reference and retain its
-rationale in SPEC.md. `AGENTS.md` remains a symlink to `CLAUDE.md`.
+rationale in SPEC.md. Open work goes in [Backlog](#backlog).
+`AGENTS.md` remains a symlink to `CLAUDE.md`.
 
 ## Workspace layout
 
@@ -209,6 +210,7 @@ implementation constraints:
 Host `rest` arguments append; `--entrypoint sleep <image> infinity` overrides
 image entrypoints, and `--init` reaps orphans. Existing containers retain their
 creation settings. Mounts, workdir, environment and setup steps 7–11 are shared.
+See [entrypoint removal](accident_story.md#image-entrypoint).
 On NVIDIA, step 7 retries apt over HTTPS because the trays block port 80.
 
 Mount sources come from the host row: models to `/model`, the Docker socket to
@@ -286,7 +288,7 @@ container's bind mounts.
 
 ## akao design invariants
 
-Reasons are in [SPEC.md](SPEC.md).
+Reasons are in [SPEC.md](SPEC.md#artifacts-and-transport).
 
 - Use tar over SSH, not rsync. Merge, never mirror: no `--delete`.
 - Remote extraction requests `root:root`. Escalation uses root directly,
@@ -308,7 +310,8 @@ Reasons are in [SPEC.md](SPEC.md).
 <a id="oaka"></a>
 ## oaka invariants
 
-[oaka/README.md](oaka/README.md) owns the user reference; SPEC.md owns rationale.
+[oaka/README.md](oaka/README.md) owns the user reference;
+[SPEC.md](SPEC.md#measurements) owns rationale.
 
 ### Compilation and interfaces
 
@@ -375,8 +378,8 @@ Reasons are in [SPEC.md](SPEC.md).
 - `step.sh` records PID/start time/UID/session/group before server exec.
   The generated stdlib `server_processes.py` validates ownership and signals
   through pidfds, never unverified PIDs or process-group IDs.
-- TERM only the validated leader: group TERM reaches SGLang's scheduler first
-  and appears as a crash. After 60 seconds, KILL surviving owned group members,
+- TERM only the validated leader ([group TERM](accident_story.md#runtime-group-term)).
+  After 60 seconds, KILL surviving owned group members,
   including children whose leader has died; allow another 60 seconds for GPU
   driver cleanup in D state. SGLang can ignore TERM during startup, so the
   timed KILL is necessary.
@@ -389,7 +392,8 @@ Reasons are in [SPEC.md](SPEC.md).
   `wait`; keep it as a shell job until acknowledgement, then `disown`.
   Failure to reap means unverified cleanup. Linux Python pidfd APIs are
   required and checked by doctor.
-- The logging `tee` ignores INT so Ctrl-C cannot make cleanup die of SIGPIPE.
+- The logging `tee` ignores INT so Ctrl-C cannot make cleanup die of SIGPIPE
+  ([Ctrl-C/tee](accident_story.md#runtime-ctrl-c-tee)).
 - Each `server.sh` empties its own Triton, XDG and engine caches before
   applying plan environment overrides. `compile::cache_dir` places them at
   `<root>/misc/<relative plan path>/cache_<name>/`, falling back to step
@@ -397,6 +401,8 @@ Reasons are in [SPEC.md](SPEC.md).
   teardown unless `keep_caches = true`.
 
 ### Traces, stacks and test isolation
+
+Stack design reasons are in [SPEC.md](SPEC.md#source-stacks).
 
 - Trace policy lives in `trace_point.py.j2` and `trace_probe.py.j2`: wrap
   InferenceX's in-process client/hook and arm captures at 50–85% completion.
@@ -406,8 +412,10 @@ Reasons are in [SPEC.md](SPEC.md).
   reset tree files before install or fetch revisions. Modified tracked files
   block checkout. Restore only recipe-declared `restore` files, including on
   exit; verify import path and git HEAD, not `__version__`.
+  See [blanket reset](accident_story.md#stack-blanket-reset).
 - `clean.paths` uses unquoted globs for deletion, so `stack::clean_path` must
   bound them. Tree globs delete only ignored paths containing no tracked file.
+  See [glob overreach](accident_story.md#stack-clean-glob).
 - Tests starting servers hold `SERVERS` shared; tests running `stack.sh` hold
   it exclusively. `OAKA_STACK_STATE` isolates locks/markers from the real venv.
   Sandboxes remove `AKAO_ARTIFACT_ROOT` unless a case explicitly sets it.
@@ -418,8 +426,9 @@ Reasons are in [SPEC.md](SPEC.md).
 ## Runtime test lessons
 
 - Test generated Bash, not only Rust rendering. Extend runtime stand-ins for
-  behavior changes; prior failures included group TERM, Ctrl-C/tee and stale
-  summary points.
+  behavior changes ([group TERM](accident_story.md#runtime-group-term),
+  [Ctrl-C/tee](accident_story.md#runtime-ctrl-c-tee),
+  [stale summaries](accident_story.md#runtime-stale-summary)).
 - Parallel tests use OS ephemeral ports outside oaka's allocation range.
 - Noninteractive-shell background jobs inherit ignored SIGINT; test Ctrl-C in
   a new process group with default SIGINT, as `run_all.rs` does.
@@ -453,3 +462,7 @@ For oaka:
    Supply per-architecture `[<pkg>.install]` recipes where needed, `restore`
    for edited files, `pythonpath` for image-provided PYTHONPATH packages and
    cache-only `clean` entries. Keep packages in dependency order.
+
+## Backlog
+
+- Recover legacy `/<year>/oaka/profiles` and their missing `extends` parents with path-preserving `akao cp`, then commit them before deleting old copies; add `akao lib pull <nick>` only if manual recovery proves substantial.

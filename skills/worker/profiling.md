@@ -2,8 +2,7 @@
 
 Read this when a task requests Chrome/Perfetto traces of served prefill or decode
 kernels, not just throughput. Here, *profile* means the SGLang GPU profiler
-(`/start_profile`), not an oaka server recipe. This procedure was agreed with the user
-(ww42).
+(`/start_profile`), not an oaka server recipe. This is the user-agreed capture procedure.
 
 ## Capture the measured burst, not warm-up
 
@@ -68,15 +67,15 @@ marks results OFFSPEC and supplies no throughput measurement.
 
 ## Profiler V2
 
-Use `SGLANG_PROFILE_V2=1`. V1's by-stage profiler ignores `profile_stages`. A prefill
-inside a decode capture can make V1 write it under the prefill name, overwriting that
-trace.
+Use `SGLANG_PROFILE_V2=1` so captures respect stages
+([V1 overwrite](../../accident_story.md#profiler-v1-overwrite)).
 
 Before any run, the trace client's `scripts/trace_probe.py` checks the live server's
-rules (`ProfileManager`, `srt/utils/profile_utils.py`; read at SGLang d1357bf87b) and
+rules (`ProfileManager`, `srt/utils/profile_utils.py`) and
 verifies that GPU kernels are recorded. Torch 2.12 / ROCm 10.1 records CPU only unless
 SGLang includes sgl-project/sglang#44292: child processes must inherit
-`ROCPROFILER_REGISTER_LIBRARY` (ww43 1042/1043).
+`ROCPROFILER_REGISTER_LIBRARY`
+([CPU-only traces](../../accident_story.md#ww43-cpu-only-traces)).
 
 V2's checked rules:
 - A capture ends at the first stage change: prefill at the next decode step, decode at
@@ -97,10 +96,9 @@ report the change; any driver fix belongs in oaka.
 Inspect step spans, not filenames. The trace client counts them in `state.json` and
 `captures.csv`; independently spot-check several files.
 
-Count **CPU** `user_annotation` spans only. GPU `gpu_user_annotation` spans are one per
-step on ROCm, but CUDA can split one long prefill into many spans: GB300 gpt-oss 8k
-prefill had 37 GPU spans for one step (ww43 `1024_trace_tp2/0001`). Do not halve a
-plain `grep` count.
+Count **CPU** `user_annotation` spans only. GPU `gpu_user_annotation` spans are one
+per step on ROCm, but can split one step into many spans on CUDA. Do not halve a plain `grep` count
+([span counts](../../accident_story.md#ww43-cuda-span-counts)).
 
 ```bash
 zcat <trace>.trace.json.gz | python3 -I -c 'import json, sys, collections; print(collections.Counter(

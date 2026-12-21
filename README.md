@@ -86,6 +86,7 @@ and `/<year>/<week>/controller` for unnamed controllers. On the console,
 `AKAO_ARTIFACT_ROOT` overrides that controller's path, not a worker's root.
 Init pins each worker's own variable and root in its container. See the
 [shared artifact layout](CLAUDE.md#where-you-are) for file placement.
+Root drift across weeks: [week boundary](accident_story.md#1009-root-drift).
 
 ```bash
 akao config ls
@@ -106,7 +107,8 @@ skeletons are in the [init developer reference](DEVELOPMENT.md#initrs--worker-se
 
 ## `akao init <nick> <name> [--image <tag>]`
 
-Create or refresh `akao_<name>` on remote host `<nick>`. A new container requires
+Create or refresh `akao_<name>` on remote host `<nick>`; choose a short purpose-based
+name. A new container requires
 `--image`; there is no per-host or global default. Refresh an existing worker with
 `akao init <nick> <name>` to retain its image while rerunning setup, repository
 delivery and InferenceX synchronization. If supplied for an existing container,
@@ -120,6 +122,7 @@ Init performs these steps in order:
    container retains its image and artifact root and must mount `/<year>` and
    `/root` from the locations in `hosts.tsv`. Conflicting requests fail before
    host-side changes. NVIDIA workers use `--gpus all`; the remaining steps are shared.
+   See [late validation](accident_story.md#init-late-validation).
    On ARM64 GB300 trays, keep `utils/agent_greenhouse.sh tunnel <nick>` running so
    worker agents can reach the AMD gateway through the console.
 2. Create the artifact root under `<host_home>` and the host's
@@ -149,6 +152,7 @@ Init performs these steps in order:
     update would lose uncommitted changes or commits on its local `main`.
     `--keep-infx` instead verifies the existing checkout and reports its commit
     without fetching or changing it.
+    See [client drift](accident_story.md#infx-client-drift).
 11. Run `oaka doctor` in the worker and display GPU architecture, ROCm version
     (used for plan validation) and prerequisites. Doctor findings do not make init fail.
 
@@ -157,6 +161,7 @@ Mounts are model directory → `/model`, Docker socket → `/var/run/docker.sock
 (`/<year>/<week>/<name>`, or `--artifact-root <dir>` under `/<year>/`) becomes both
 the container's working directory and `AKAO_ARTIFACT_ROOT`. It remains stable for
 `docker exec` and agents across week boundaries.
+The mounted Docker socket exposes the host daemon, including other host containers.
 
 Legacy containers without `AKAO_ARTIFACT_ROOT` use their configured working
 directory as the root. To recreate one with a pinned variable, use
@@ -169,6 +174,7 @@ through `sudo -n` for a passwordless-sudo login, or through a temporary
 `ubuntu:24.04` container when the login can use Docker (as on the GB300 trays).
 The helper mounts only `<host_home>`. Otherwise writes run as the SSH login and
 succeed only where it has access.
+See [root-owned writes](accident_story.md#ww45-root-owned-writes).
 
 Flags:
 - `--dry-run`: run probes but print mutating commands without executing them.
@@ -186,6 +192,8 @@ Init starts no agent. `akao open <nick> <name>` opens the worker's `claude` in a
 window of the controller console's tmux, visible beside the controller. The
 [controller record procedure](skills/controller/SKILL.md#your-record--your-artifact-root)
 defines how to record commands.
+See the [deployment rationale](SPEC.md#worker-deployment).
+Former resident-agent issues: [agent visibility](accident_story.md#1031-resident-agent).
 
 ## `akao mirror [<nick> [<name>]] --conf <terms>`
 
@@ -252,6 +260,8 @@ akao mirror n10-17 vllm_mirror --dashboard --conf gptoss,mi355,vllm      # bring
   `dashboard/rows.json` and logs beside them.
 - Read the public API with `curl` (`akao doctor` checks availability) and print every URL.
 
+See the [mirror rationale](SPEC.md#recipes-and-mirrors).
+
 ## `akao cp <src> <dst>`
 
 Copy a path between remote hosts, or between a remote host and the controller
@@ -284,6 +294,8 @@ on the source host. A destination of `:` means the console's corresponding
   worker artifacts, use `sudo -n` or init's Docker helper when available; writes
   are owned `root:root`. Otherwise they run as, and are owned by, the SSH login.
   `--dry-run` prints commands without copying.
+
+See the [transport rationale](SPEC.md#artifacts-and-transport).
 
 ### SSH behavior
 
@@ -358,9 +370,9 @@ before resuming. It does not change the existing duplicate-window refusal.
 
 Before launch, `akao open` makes a best-effort update to the worker's `~/.claude.json`,
 setting `projects[<clone>].hasTrustDialogAccepted` while preserving other keys.
-This handles the repeated "Adding a new directory" prompts observed with Claude
-Code 2.1.327 and `--add-dir`. The worker must be running; a duplicate window name
-is rejected. `--continue` resumes the directory's latest conversation;
+This handles "Adding a new directory" prompts with `--add-dir`
+([trust prompts](accident_story.md#claude-add-dir-trust)). The worker must be running;
+a duplicate window name is rejected. `--continue` resumes the directory's latest conversation;
 `--resume <id>` resumes the specified conversation. The controller handles the
 task folder's trust dialog and first message under the existing
 [interactive-window rules](skills/controller/SKILL.md#the-workers-agent).
@@ -447,6 +459,8 @@ independent helper is actively servicing the mailbox.
 Save job IDs. After an interrupted/timed-out mutating ask, inspect the existing
 job before retrying; never blindly repost it.
 
+See the [role and callback rationale](SPEC.md#roles-and-knowledge).
+
 ## Deploying a controller
 
 A controller is an agent on a Linux console that reaches the remote hosts
@@ -475,8 +489,8 @@ init skips `agent.sh` where `claude` exists. Supply the key under the
 [credential rules](CLAUDE.md#credentials).
 `utils/controller/Dockerfile` provides an Ubuntu 24.04 image with these tools
 except Rust and Claude. TODO(user): document how the console container is
-started and whether this deployment needs `gh` for `safe_push.sh` (which runs
-on the controller).
+started. `safe_push.sh` runs in the worker and uses `gh` there, under the
+[worker push procedure](skills/worker/tool-changes.md#commit--push-safely--scriptscommit_safelysh-scriptssafe_pushsh).
 
 **2. Control plane.** Read `CLAUDE.md`, skills and `utils/` from this checkout.
 Set `export AKAO_REPO_ROOT=<checkout>` unless it is `/root/akao-workflow`.
@@ -512,10 +526,12 @@ with `git -C ... fetch` as needed; revision-based mirror never fetches.
 Dashboard mirrors do not require this clone.
 
 **6. Controller name and artifact root.** Multiple controllers may share a console.
-Set `AKAO_CONTROLLER=<name>` at launch (letters, digits, `.`, `_`, `-`) so each
+Set `AKAO_CONTROLLER=<name>` at launch (letters, digits, `.`, `_`, `-`; not all digits
+or the reserved `repos`, `bin`, `misc`) so each
 has its own record at `/<year>/<week>/controller/<name>/` and independent record
 numbers. Unnamed controllers share `/<year>/<week>/controller/`.
 `AKAO_ARTIFACT_ROOT=<dir>` overrides either default.
+See the [artifact rationale](SPEC.md#artifacts-and-transport).
 
 **7. Check and start.**
 
