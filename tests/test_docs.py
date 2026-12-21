@@ -6,6 +6,7 @@ Hermetic and stdlib-only; run with the other layer-1 Python tests:
 from pathlib import Path
 import re
 import subprocess
+from urllib.parse import unquote
 import tempfile
 import unittest
 
@@ -15,9 +16,14 @@ ROOT = Path(__file__).resolve().parents[1]
 # Bytes; the user's target is <= 0.8x the 70bd67c baseline (team concise, 2026-12-21).
 PRELOAD_BUDGET = {"controller": 45_000, "worker": 32_500, "engineer": 20_700}
 
-FENCE = re.compile(r"^\s*(```|~~~)")
+FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 INLINE_CODE = re.compile(r"(`+)(.+?)\1")
-LINK = re.compile(r"!?\[(?:[^\]\[]|\[[^\]]*\])*\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
+TEXT = r"!?\[((?:[^\]\[]|\[[^\]]*\])*)\]"
+# [text](target), [text](<target with spaces>), optional "title"
+LINK = re.compile(TEXT + r"\(\s*(?:<([^>]*)>|([^)\s]+))(?:\s+\"[^\"]*\")?\s*\)")
+# [text][label], [text][] and the definitions `[label]: target`
+REF_USE = re.compile(TEXT + r"\[([^\]]*)\]")
+REF_DEF = re.compile(r"^ {0,3}\[([^\]]+)\]:\s*(?:<([^>]*)>|(\S+))")
 HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 HTML_ANCHOR = re.compile(r"<a\s+(?:id|name)=\"([^\"]+)\"")
 EXTERNAL = re.compile(r"^[a-z][a-z0-9+.-]*:", re.I)  # http:, https:, mailto:, ...
@@ -30,14 +36,21 @@ def tracked_markdown():
 
 
 def prose_lines(text):
-    """(line number, line) outside fenced code blocks."""
-    fenced = False
+    """(line number, line) outside fenced code blocks.
+
+    A fence closes only with the same character, at least as long and with nothing after it.
+    """
+    fence = None
     for n, line in enumerate(text.splitlines(), 1):
-        if FENCE.match(line):
-            fenced = not fenced
-            continue
-        if not fenced:
+        m = FENCE.match(line)
+        if fence is None:
+            if m:
+                fence = m.group(1)
+                continue
             yield n, line
+        elif m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence) \
+                and not m.group(2).strip():
+            fence = None
 
 
 def slug(heading):
@@ -70,10 +83,33 @@ def anchors(path, cache={}):
     return cache[path]
 
 
+def norm_label(label):
+    return " ".join(label.lower().split())
+
+
 def links(path):
-    for n, line in prose_lines(path.read_text()):
-        for m in LINK.finditer(INLINE_CODE.sub("", line)):
-            yield n, m.group(1)
+    """(line, target) for inline links, reference definitions and undefined references.
+
+    An undefined reference `[text][label]` yields target None.
+    """
+    lines = list(prose_lines(path.read_text()))
+    defs = {}
+    for n, line in lines:
+        m = REF_DEF.match(line)
+        if m:
+            defs.setdefault(norm_label(m.group(1)), (n, m.group(2) if m.group(2) is not None
+                                                     else m.group(3)))
+    for n, line in lines:
+        if REF_DEF.match(line):
+            continue
+        prose = INLINE_CODE.sub("", line)
+        for m in LINK.finditer(prose):
+            yield n, m.group(2) if m.group(2) is not None else m.group(3)
+        for m in REF_USE.finditer(LINK.sub("", prose)):
+            label = norm_label(m.group(2) or m.group(1))
+            if label not in defs:
+                yield n, None
+    yield from defs.values()
 
 
 def rel(path):
@@ -82,9 +118,13 @@ def rel(path):
 
 def broken_links(path):
     for n, target in links(path):
+        if target is None:
+            yield f"{rel(path)}:{n}: a [text][label] reference has no [label]: definition"
+            continue
         if EXTERNAL.match(target):
             continue
         file_part, _, anchor = target.partition("#")
+        file_part, anchor = unquote(file_part), unquote(anchor)
         dest = (path.parent / file_part).resolve() if file_part else path
         where = f"{rel(path)}:{n}: {target}"
         if not dest.exists():
@@ -107,12 +147,34 @@ class SlugTests(unittest.TestCase):
     def test_checker_reports_a_missing_file_and_a_missing_anchor(self):
         with tempfile.TemporaryDirectory() as td:
             doc = Path(td) / "doc.md"
+            (Path(td) / "a doc.md").write_text("# Has space\n")
             doc.write_text("# Top\n\n[ok](#top) [gone](#nowhere) [file](missing.md)\n"
                            "```\n[ignored](in-a-fence.md)\n```\n`[ignored](inline.md)`\n")
             problems = list(broken_links(doc))
-        self.assertEqual(len(problems), 2, problems)
-        self.assertIn("'nowhere'", problems[0])
-        self.assertIn("no such file", problems[1])
+            self.assertEqual(len(problems), 2, problems)
+            self.assertIn("'nowhere'", problems[0])
+            self.assertIn("no such file", problems[1])
+
+            doc.write_text(
+                "[ok](<a doc.md#has-space>) [ok](a%20doc.md) [bad](<missing doc.md>)\n"
+                "[ok][good] [bad][gone] [bad anchor][anchor] [Good][]\n"
+                "[undefined][nowhere]\n\n"
+                "[good]: a%20doc.md\n[gone]: missing.md\n[anchor]: <a doc.md#nope>\n")
+            problems = list(broken_links(doc))
+            self.assertEqual(len(problems), 4, problems)
+            self.assertIn("missing doc.md: no such file", problems[0])
+            self.assertIn("no [label]: definition", problems[1])
+            self.assertIn("missing.md: no such file", problems[2])
+            self.assertIn("'nope'", problems[3])
+
+    def test_a_longer_fence_holds_shorter_fences_inside(self):
+        with tempfile.TemporaryDirectory() as td:
+            doc = Path(td) / "doc.md"
+            doc.write_text("````markdown\n```\n[example](missing.md)\n```\n````\n"
+                           "~~~\n```\n[example](missing.md)\n~~~\n[real](missing.md)\n")
+            problems = list(broken_links(doc))
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn(":10:", problems[0])
 
 
 class DocTests(unittest.TestCase):
