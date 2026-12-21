@@ -30,7 +30,7 @@ clone and the hook-built static `oaka` to each worker. Set up once per console c
 
 ```bash
 rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl   # static oaka, any worker image
-git config core.hooksPath .githooks              # enable the post-commit hook
+git config core.hooksPath .githooks              # enable the build hooks
 cargo build --release -p akao
 ln -sf "$PWD/target/release/akao" ~/.local/bin/akao
 akao doctor                                      # the state: .state/ here, or $AKAO_CONFIG_ROOT
@@ -39,7 +39,9 @@ akao doctor                                      # the state: .state/ here, or $
 `~/.local/bin` must precede `/usr/bin` on PATH. It also holds the `ssh` wrapper that
 makes Docker's `ssh://` contexts read akao's `.ssh/config`; `akao doctor` checks this.
 
-After each commit, [`.githooks/post-commit`](.githooks/post-commit) rebuilds the tools.
+After commits, `git am`, merges, pulls and rebases that replay commits, the build
+hooks delegate to [`.githooks/post-commit`](.githooks/post-commit). After `reset` or
+a rebase that only fast-forwards, run that hook yourself.
 The delivery paths are:
 
 | Component | Console location | Worker delivery |
@@ -297,6 +299,20 @@ behavior; akao and Docker's transport disable it for command execution because S
 rejects a command alongside `RemoteCommand`. Remote host paths come from
 `hosts.tsv`'s `host_home`, never the login's `HOME`.
 
+## Controller records: `akao record`
+
+`akao record <desc> --why <text> [--run] [--dry-run] [-- <command>...]` writes the
+next three-digit `NNN_<desc>.sh` under the console's artifact root. A root-directory
+lock keeps concurrent allocations distinct; files and directories with `NNN_` count.
+`--why` is one non-empty line stating why and who asked. Give the command after `--`,
+or supply several lines on stdin. `--run` executes the record from its root;
+`--dry-run` previews without reserving a number and cannot combine with `--run`.
+
+The generated file stops at the first failure, preserves pipeline failures and
+appends stdout/stderr to `NNN_<desc>.log` beside it, even when run later with Bash.
+`--run` returns the record's exit code. Keep failed attempts and record each retry
+under the next number. See [the recording rule](skills/controller/SKILL.md#your-record--your-artifact-root).
+
 ## Briefing and retiring workers: `akao task`, `akao open`, `akao rm`
 
 These commands create a task directory, open its worker agent, and retire the
@@ -318,7 +334,7 @@ the highest four-digit number there (`0001` if none), unless `--number` selects
 0001–9999. The number check and creation hold an exclusive worker-root lock;
 an already-used number is rejected even for simultaneous different descriptions.
 The preview is not a reservation: retry if another task takes its candidate before
-creation. `--brief` copies a
+creation. The lock uses Python 3's stdlib `fcntl` in the Linux worker. `--brief` copies a
 console file into the directory as `BRIEF.md`. The final output line is
 `task dir <path>`; `--dry-run` previews the operation.
 
@@ -367,13 +383,25 @@ The personal Windows Cursor can initiate headless SSH/Docker print-mode work.
 The laptop agent servicing callbacks through a tunnelled port is the helper.
 Delegation roles, exact targets, authorization and sessions follow
 [the shared contract](CLAUDE.md#local-and-remote-agents); callbacks follow this section.
+The local bridge's explicit `--session SID` maps to Claude's `--resume`;
+choose `--session SID` or `--fresh` for each headless akao delegation.
 
 The canonical bridge manual, `nocopy/cursor_with_remote_agent/SKILL.md`, lives on
 that laptop. Its `scripts/cwra.py` provides `ask`, `agents`/`discover`, `mcp` and
 `serve <subcommand>`. The standalone Python 3.10+ stdlib client is distributed here
 as `utils/local_agent.py`; init delivers committed workflow files, not the bridge.
+Remote agents need only this contract and the standalone client; they do not need
+the laptop's bridge installation manual.
 Each console handoff in `/root/.config/cwra/<port>/` supplies the client, auth.env
 and a token-only file. Credentials follow [CLAUDE.md](CLAUDE.md#credentials).
+
+Private runtime credential files are the storage exception, not journal artifacts.
+Callbacks use `SRA_URL` with `SRA_TOKEN`, or `SRA_TOKEN_FILE` pointing to the private
+token-only `token` file. The handoff's `auth.env` sets the URL and token-file path;
+source it without echoing or shell tracing. Never source the token-only file or set
+`SRA_TOKEN_FILE` to `auth.env`. Pass private paths, not contents. Bridge configs may
+contain command/session placeholders, not credentials. If credentials are missing,
+ask; do not search the disk for them.
 
 ### Callbacks to the helper
 
@@ -424,7 +452,8 @@ over SSH. It runs `akao`, opens worker agents in console tmux windows and record
 its commands. The console may itself be a container. This section covers machine
 setup; the [controller skill](skills/controller/SKILL.md) covers operating procedures.
 
-Items marked TODO(user) are unresolved environment-specific setup details.
+Deployment draft (2026-10-10): items marked TODO(user) remain unresolved
+environment-specific setup details, not completed setup instructions.
 
 **1. Tools.** Install the Docker CLI (remote daemons only; no local daemon required),
 OpenSSH client, git, tmux, Rust to build akao, and the Claude CLI. Static oaka builds
@@ -493,7 +522,7 @@ akao doctor                          # FAIL lines name their fix; tmux/claude/In
 export AKAO_CONTROLLER=opus1         # this controller's name
 record_root="${AKAO_ARTIFACT_ROOT:-/$(date +%G)/ww$(date +%V)/controller/$AKAO_CONTROLLER}"
 mkdir -p "$record_root"
-tmux new-session -s console -n controller -c "$record_root" 'exec claude'
+tmux new-session -s console -n controller -c "$record_root" -e "AKAO_CONTROLLER=$AKAO_CONTROLLER" 'exec claude'
 # First message: "You are controller opus1. Load the controller skill."
 ```
 

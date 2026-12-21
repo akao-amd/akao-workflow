@@ -27,14 +27,16 @@ gpt-oss-20b and is usually already available.
 
 ### Build delivery
 
-Enable the post-commit hook once per clone:
+Enable the build hooks once per clone:
 
 ```bash
 rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
 git config core.hooksPath .githooks
 ```
 
-`.githooks/post-commit` builds release `akao` into `target/release/akao` and
+The hooks after commits, `git am`, merges, pulls and rebases that replay commits
+delegate to `.githooks/post-commit`. After `reset` or a rebase that only fast-forwards,
+run it yourself. It builds release `akao` into `target/release/akao` and
 static `oaka` into `oaka/bin/oaka` and `oaka/bin/oaka.aarch64` (git-ignored;
 `$OAKA_LIB/bin/` when set). Musl linking uses rust-lld via
 `.cargo/config.toml`. Each tool's `build.rs` stamps the commit into `--version`.

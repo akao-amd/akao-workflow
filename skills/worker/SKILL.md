@@ -1,6 +1,6 @@
 ---
 name: worker
-description: Runs worker-container development, benchmarks, revision comparisons, bisects, GPU traces and InferenceX mirrors with oaka. Covers artifacts, reporting and tool handoffs. Use for an assigned worker or mirror-worker task; an explicit role assignment wins.
+description: Runs worker-container development, benchmarks, revision comparisons, bisects, GPU traces and InferenceX mirrors with oaka. Covers artifacts, reporting and tool handoffs. Use when assigned the worker or mirror-worker role, or asked to benchmark a server, try another revision, bisect a regression, capture GPU traces, or commit/push a change. An explicit role assignment takes precedence over task triggers.
 license: "Copyright © Advanced Micro Devices, Inc., or its affiliates. All rights reserved."
 metadata:
   author: akao
@@ -158,7 +158,7 @@ completion checks (ww49).
 
 - Wait within your turn using a bounded loop that exits on success, failure **or
   stall**: no server-log/output growth for 10 minutes, a vanished process, or idle
-  GPUs. Alternatively, background the job
+  GPUs. Even 1M prefill logs every few seconds. Alternatively, background the job
   with a completion wake-up that re-invokes you. Never end a turn with running work
   and no wake-up.
 - At **every check**, map each live server's PID/port to its current log
@@ -199,7 +199,7 @@ Keep enough evidence for another person to understand and rerun the task.
 
 ## Local callbacks
 
-For personal-Windows work, read [the callback contract](../../README.md#local-cursor-and-remote-agents)
+For personal-Windows work such as OneDrive/SharePoint, read [the callback contract](../../README.md#local-cursor-and-remote-agents)
 and use the supplied `utils/local_agent.py` handoff in this exact container.
 Return a no-wait job ID and end the turn when the servicing laptop awaits you;
 that handoff supplies the wake-up required above. Keep the ID and terminal result

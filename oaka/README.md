@@ -295,7 +295,7 @@ An **A-B-A comparison**, `commits = [A, B, A]` with `clean = "never"`, tests
 whether B changes the measurement. The table adds B/A1 (the effect) and A2/A1
 (the return control). A2/A1 should return to about 1; otherwise investigate
 state retained across the swap, such as a JIT cache or installation.
-Trust B/A1 only when it exceeds measured run-to-run noise; use more steps
+Trust B/A1 only when it exceeds run-to-run noise (about 1–2%; measure it for the run); use more steps
 (A-B-A-B-A) to confirm a small effect. Within-server repeats further warm caches
 and do not replace that control. Each step starts with empty compile caches and
 uses InferenceX's in-client warmup so compilation cost is treated consistently.
