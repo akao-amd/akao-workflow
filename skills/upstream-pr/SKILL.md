@@ -17,7 +17,7 @@ Moved from CLAUDE.md, which keeps the platform-free rule and the trigger to read
 this skill. These rules bind every role.
 
 For PRs to upstream projects such as ROCm/aiter and sgl-project/sglang. The
-first three points come from [a maintainer's review](../../accident_story.md#aiter-review).
+first three points come from [an AITER maintainer's review (2026-12-07)](../../accident_story.md#aiter-review).
 
 - **Look before writing a kernel.** Search open PRs, drafts included. If one
   already does the job, contribute to it (for example, shapes or config rows)

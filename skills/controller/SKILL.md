@@ -77,7 +77,7 @@ the user's results and rsync source. Do not create another config root
 ([ww43](../../accident_story.md#ww43-hidden-results)). Do not assign GPUs through
 `-e HIP_VISIBLE_DEVICES` in hosts.tsv's `rest`; oaka overrides it per server. Assign GPUs in
 the brief. Host-setting changes belong to the user (`akao host add --force` moves no
-existing container or file).
+existing container or file). Never download model weights without asking the user.
 
 ### New boxes and GB300 trays → [hosts.md](hosts.md)
 
@@ -109,7 +109,8 @@ and its window. An agent in container-side tmux (containers from before 10-31): 
 Read a window with `tmux capture-pane -p -t :<name>`. Send with
 `scripts/tsend.sh :<name> "<text>"`, or `-f <root>/NNN_<desc>/msg_<n>.txt` for a long
 message: it sends nothing while the pane shows a prompt, a draft or an unsent paste,
-types the text literally, submits with a separate `C-m` and shows the pane. An open
+types the text literally, submits with a separate `C-m` (`Tab` for a busy Codex, which
+queues it) and shows the pane. An open
 window is not an accepted task: verify that the agent acknowledged task and directory.
 
 1. **Trust dialog.** A new `claude` asks whether to trust the task folder, with "No,
@@ -211,7 +212,8 @@ Engineers develop or review for you on the console ([engineer skill](../engineer
 - **One tmux session per team**, apart from the user's session, which keeps only the
   agents the user talks to. `team.sh launch <team dir> <engineer> <workdir> -- <agent
   command>` opens the engineer's window in session `<controller>-<team>` with the agent as
-  its command (no login shell) and records the command in `launch.log`. It first checks
+  its command (no login shell) and records the command in `launch.log` and, for respawn, in
+  `<root>/.<NNN>_<team>.launch.log`, beyond the engineers' reach. It first checks
   that the tmux server's `AMD_LLM_API_KEY` equals yours, printing lengths only: a new
   window inherits the server's environment, which can be stale
   ([ww52](../../accident_story.md#yer-stale-key)). Never put key values
@@ -231,7 +233,9 @@ Engineers develop or review for you on the console ([engineer skill](../engineer
   `brief/open_<engineer>.txt` and send it with `tsend.sh -f`. An ACK naming the brief
   version, model and working directory should follow; without one, look at the window,
   then relaunch. After an agent exits or crashes, Claude or Codex alike, `team.sh respawn
-  <team dir> <engineer>` reruns its logged command in its window and resends that file.
+  <team dir> <engineer>` reruns its recorded command in its window and resends that file.
+  After `invalid_encrypted_content`, apply the Codex rule above again (probe, else gpt61sol)
+  and pass the command: `team.sh respawn <team dir> <engineer> -- codex --profile <p> ...`.
   Your own pane is `$TMUX_PANE`; never derive it from a target-less `tmux display -p`,
   which answers with the pane the user is viewing
   ([ww52](../../accident_story.md#pr-renewer-pane)).
@@ -257,8 +261,9 @@ schedules ([modelos_research](../../accident_story.md#modelos-context)).
   hand-append ([why](../../accident_story.md#modelos-approvals)).
 - **Read the inbox with `team.sh inbox <team dir>` every tick**; acknowledge handled
   messages with `team.sh ack <team dir> <n>...`. `inbox` stores the read position from
-  the lines it showed ([why](../../accident_story.md#modelos-inbox)). Pings no longer wake you: between ticks, also watch
-  `inbox/pings.log` (for example a `tail -F` monitor) so a stability ping is read at once.
+  the lines it showed ([why](../../accident_story.md#modelos-inbox)). Pings no longer wake
+  you: between ticks, also watch `inbox/pings.log` (for example a `tail -F` monitor) so a
+  stability ping is read at once.
 - **Grant recurring permissions once, in writing**, on the board with scope and date
   (removing one's own stale files by literal path, rerunning an unchanged rehearsal),
   so that engineers stop waiting for them.
@@ -270,7 +275,8 @@ schedules ([modelos_research](../../accident_story.md#modelos-context)).
   window has one named holder. Leave cleanup time between windows, and run no CPU test
   suites or other measurements on that host during a timed GPU window.
 - **Give reviews the GPU order.** Tell reviewers which kits come first, in GPU-queue
-  order.
+  order: kits took 3–6 review rounds for 1–15-minute GPU windows
+  ([why](../../accident_story.md#modelos-context)).
 - **Log your own slips**, with cost and fix, in your record and in the day's summary
   beside the engineers' results. Turn a repeated slip into a tool or a rule here. The
   user reads these to judge alignment.
@@ -283,7 +289,7 @@ schedules ([modelos_research](../../accident_story.md#modelos-context)).
 - **Ask which arms and profiles will be filed or shipped before starting**
   ([ww43](../../accident_story.md#ww43-restarts)).
 - Match the design to the allocation. With spare whole devices: one container per arm,
-  one arm per device, a Latin square and a drift control
+  one arm per device, a Latin square and a drift control (~1% spreads in an hour)
   ([drift](../../accident_story.md#drift)). On
   one device: adjacent A/B/A brackets; a small effect must exceed A-to-A drift. Report
   regressions, including TTFT and other points, beside gains.
@@ -308,7 +314,8 @@ here ([modelos_research](../../accident_story.md#modelos-context)):
   delta is descriptive) vs qualified. Mechanism A/B (the same work under a locked
   schedule) vs policy A/B (the same request trace, scored end to end). A whole-run A/B
   cannot resolve effects below its run-to-run spread. Profilers inflate what they
-  measure ([why](../../accident_story.md#modelos-profiler)): keep profiled evidence apart from performance evidence.
+  measure ([why](../../accident_story.md#modelos-profiler)): keep profiled evidence apart from performance
+  evidence.
 - **Changed output bytes mean a numerics change.** Gate it on accuracy before it becomes
   a default; equal speed is not enough.
 

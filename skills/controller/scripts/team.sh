@@ -9,13 +9,18 @@
 #       as the window's command, so no login shell starts; `exec bash` follows it.
 #       First check that the tmux server's AMD_LLM_API_KEY equals this shell's: a new window
 #       inherits the server's environment, which can be stale. Values are never printed;
-#       only lengths. The command is appended to <team dir>/launch.log.
-#   team.sh respawn <team dir> <engineer> [--force-key] [--no-open]
-#       After an agent exits or crashes (Claude or Codex alike), rerun its last command from
-#       launch.log in its window (same session and directory, a fresh conversation; the key
-#       is checked as for launch), then send brief/open_<engineer>.txt with tsend.sh once the
-#       pane shows an input row (up to RESPAWN_WAIT s, default 90). Refuses while the
-#       window's shell still has a child process: never two agents on one engineer.
+#       only lengths. The command is recorded in <team dir>/launch.log and, for respawn, in
+#       <controller root>/.<team dir name>.launch.log, outside what engineers may write.
+#   team.sh respawn <team dir> <engineer> [--force-key] [--no-open] [--new-session]
+#                   [--dir <workdir>] [-- <agent command>...]
+#       After an agent exits or crashes (Claude or Codex alike), rerun its last recorded command
+#       (or the one after --, for example a changed Codex profile) in its window: same window,
+#       found by id even if renamed, same directory, a fresh conversation; key checks as for
+#       launch. Then send brief/open_<engineer>.txt with tsend.sh once the pane shows an input
+#       row (up to RESPAWN_WAIT s, default 90). Refuses, changing nothing, while any pane of the
+#       window runs anything but an idle shell, when that cannot be read, and when the session
+#       is gone (unless --new-session). With no controller record (teams launched before it),
+#       give --dir and the command.
 #   team.sh ping   <team dir> <you> <message>...
 #       Append one numbered line to inbox/pings.log. Content goes in files; the line names them.
 #   team.sh inbox  <team dir>
@@ -34,7 +39,7 @@ RESERVED=" brief requests results reviews questions inbox bin BRIEF.md BOARD.md 
 PLACEHOLDERS=" your-api-key-here "
 
 die() { echo "team.sh: $*" >&2; exit 1; }
-usage() { sed -n '2,26p' "$SELF" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,33p' "$SELF" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 now() { TZ=${TEAM_TZ:-Asia/Shanghai} date '+%m-%d %H:%M %Z'; }
 
 team_dir() {
@@ -234,23 +239,38 @@ cmd_launch() {
         fi
         cmd+="${cmd:+ }$(printf '%q' "$a")"
     done
-    [ ! -e "$t/launch.log" ] || [ -f "$t/launch.log" ] || die "$t/launch.log is not a file"
-    touch "$t/launch.log" 2>/dev/null || die "cannot write $t/launch.log"
+    logs_writable "$t"
     check_key "$session" || [ "$force" = 1 ] || exit 1
 
-    local full="$cmd; exec bash"
+    local full="$cmd; exec bash" wid
     if tmux has-session -t "=$session" 2>/dev/null; then
         if tmux list-windows -t "=$session" -F '#{window_name}' | grep -qxF -- "$eng"; then
             die "session $session already has a window '$eng'; read it before relaunching"
         fi
-        tmux new-window -d -t "=$session:" -n "$eng" -c "$dir" "$full"
+        wid=$(tmux new-window -d -P -F '#{window_id}' -t "=$session:" -n "$eng" -c "$dir" "$full")
     else
-        tmux new-session -d -s "$session" -n "$eng" -c "$dir" "$full"
+        wid=$(tmux new-session -d -P -F '#{window_id}' -s "$session" -n "$eng" -c "$dir" "$full")
     fi
-    local rec
-    rec="$(now) $eng session=$session dirq=$(printf '%q' "$dir") cmd=$cmd"
-    echo "$rec" >>"$t/launch.log"
-    echo "launched: $rec"
+    record "$t" "launched" "$eng session=$session window=$wid dirq=$(printf '%q' "$dir") cmd=$cmd"
+}
+
+# The controller's own copy of the launch records, beside the team dir: engineers may write
+# the team dir, so respawn never takes a command from <team dir>/launch.log.
+private_log() { echo "$(dirname "$1")/.$(basename "$1").launch.log"; }
+
+logs_writable() {
+    local f
+    for f in "$1/launch.log" "$(private_log "$1")"; do
+        [ ! -e "$f" ] || [ -f "$f" ] || die "$f is not a file"
+        touch "$f" 2>/dev/null || die "cannot write $f"
+    done
+}
+
+record() {  # record <team dir> <verb> <entry without time>
+    local rec; rec="$(now) $3"
+    echo "$rec" >>"$1/launch.log"
+    echo "$rec" >>"$(private_log "$1")"
+    echo "$2: $rec"
 }
 
 # Undo printf %q for a word of plain characters and backslash escapes (`\ `, `\'`, ...);
@@ -269,16 +289,16 @@ unq() {
     printf '%s' "$out"
 }
 
-# Set L_SESSION, L_DIR, L_CMD from <engineer>'s last launch.log entry. Entries name the
+# Set L_SESSION, L_WINDOW, L_DIR, L_CMD from <engineer>'s last entry in a launch log. Entries name the
 # directory as `dirq=<%q word>`, which has no unescaped space, so the command (the rest of
 # the line) may contain anything, " cmd=" included. Older entries wrote `dir=<raw path>`:
 # for those the first " cmd=" ends the path.
 last_launch() {
-    local t=$1 eng=$2 line found="" rest
+    local log=$1 eng=$2 line found="" rest
     while IFS= read -r line; do
-        [[ $line =~ ^[^\ ]+\ [^\ ]+\ [^\ ]+\ ${eng//./\\.}(\ respawn)?\ session=([^ ]+)\ (dirq?=.*)$ ]] ||
+        [[ $line =~ ^[^\ ]+\ [^\ ]+\ [^\ ]+\ ${eng//./\\.}(\ respawn)?\ session=([^ ]+)(\ window=(@[0-9]+))?\ (dirq?=.*)$ ]] ||
             continue
-        L_SESSION=${BASH_REMATCH[2]}; rest=${BASH_REMATCH[3]}; found=1
+        L_SESSION=${BASH_REMATCH[2]}; L_WINDOW=${BASH_REMATCH[4]}; rest=${BASH_REMATCH[5]}; found=1
         if [[ $rest =~ ^dirq=((\\.|[^\\ ])+)\ cmd=(.+)$ ]]; then
             L_DIR=$(unq "${BASH_REMATCH[1]}") || die "launch.log: cannot decode the directory of: $line"
             L_CMD=${BASH_REMATCH[3]}
@@ -288,68 +308,119 @@ last_launch() {
         else
             die "launch.log: unreadable entry: $line"
         fi
-    done <"$t/launch.log"
+    done <"$log"
     [ -n "$found" ]
 }
 
-# Print the child processes' names of a live pane's process, "" if none; status 1 if the pane
-# or the process table cannot be read (callers then change nothing).
-pane_children() {
+# A window runs "<cmd>; exec bash": while the agent (or a wrapper) runs, the pane's shell has
+# a child, or the pane's process is the agent itself (an `exec`); after it exits, the pane is
+# an idle shell, or dead. Print what still runs in a live pane ("" if it is an idle shell);
+# status 1 if the pane or the process table cannot be read (callers then change nothing).
+pane_busy() {
     local pid=$1 table
     [[ $pid =~ ^[1-9][0-9]*$ ]] || return 1
     table=$(ps -e -o pid=,ppid=,comm=) || return 1
-    awk -v p="$pid" '$1 == p { seen = 1 } $2 == p { k = k (k ? "," : "") $3 }
-        END { if (!seen) exit 1; print k }' <<<"$table"
+    awk -v p="$pid" '$1 == p { seen = 1; self = $3 } $2 == p { k = k (k ? "," : "") $3 }
+        END { if (!seen) exit 1
+              if (self !~ /^-?(bash|sh|dash|zsh)$/) k = self (k ? "," k : "")
+              print k }' <<<"$table"
+}
+
+# Refuse unless every pane of window $1 is dead or an idle shell.
+window_idle() {
+    local w=$1 label=$2 panes line dead pid busy n=0
+    panes=$(tmux list-panes -t "$w" -F '#{pane_dead} #{pane_pid}') ||
+        die "cannot read the panes of $label; nothing changed"
+    while IFS= read -r line; do
+        n=$((n + 1))
+        read -r dead pid <<<"$line"
+        case $dead in
+            1) ;;
+            0) busy=$(pane_busy "$pid") ||
+                   die "cannot tell whether $label still runs an agent (pane pid '$pid'); nothing changed"
+               [ -z "$busy" ] ||
+                   die "$label still runs '$busy'; read it, and stop that agent first if it is stuck" ;;
+            *) die "unexpected pane state '$line' in $label; nothing changed" ;;
+        esac
+    done <<<"$panes"
+    [ "$n" -gt 0 ] && [ -n "$panes" ] || die "no panes listed for $label; nothing changed"
 }
 
 READY='^[[:space:]]*(│[[:space:]]*)?(>|›|❯)([[:space:]]|$)'
 
 cmd_respawn() {
     [ $# -ge 2 ] || usage
-    local t eng=$2 force=0 open=1
+    local t eng=$2 force=0 open=1 newsess=0 odir="" over=0
     t=$(team_dir "$1"); shift 2
     while [ $# -gt 0 ]; do
         case $1 in
             --force-key) force=1; shift ;;
             --no-open) open=0; shift ;;
-            *) die "unknown option '$1'" ;;
+            --new-session) newsess=1; shift ;;
+            --dir) [ $# -ge 2 ] || usage; odir=$2; shift 2 ;;
+            --) shift; over=1; break ;;
+            *) die "unknown option '$1' (put a replacement command after --)" ;;
         esac
     done
     check_name "$eng"
     [ -d "$t/$eng" ] || die "'$eng' is not an engineer of $t"
-    [ -f "$t/launch.log" ] || die "no $t/launch.log: launch $eng with team.sh launch first"
-    local rec session dir cmd L_SESSION="" L_DIR="" L_CMD=""
-    last_launch "$t" "$eng" || die "launch.log has no command for $eng"
-    session=$L_SESSION dir=$L_DIR cmd=$L_CMD
+    local log session="" wid="" dir="" cmd="" a
+    local L_SESSION="" L_WINDOW="" L_DIR="" L_CMD=""
+    log=$(private_log "$t")
+    if [ -f "$log" ] && last_launch "$log" "$eng"; then
+        session=$L_SESSION wid=$L_WINDOW dir=$L_DIR cmd=$L_CMD
+    elif [ "$over" = 0 ] || [ -z "$odir" ]; then
+        die "no controller launch record for $eng in $log (team.sh launch writes it; $t/launch.log is not trusted): give --dir <workdir> -- <agent command>"
+    else
+        local controller=${AKAO_CONTROLLER:-$(basename "$(dirname "$t")")} team
+        team=$(basename "$t"); team=${team#[0-9][0-9][0-9]_}
+        session="$controller-$team"
+    fi
+    if [ -n "$odir" ]; then
+        [ -d "$odir" ] || die "no workdir $odir"
+        dir=$(cd "$odir" && pwd)
+    fi
+    if [ "$over" = 1 ]; then
+        [ $# -ge 1 ] || die "no agent command after --"
+        cmd=""
+        for a in "$@"; do
+            if [ -n "${AMD_LLM_API_KEY:-}" ] && [[ $a == *"$AMD_LLM_API_KEY"* ]]; then
+                die "the agent command contains the key's value; agents read it from the environment"
+            fi
+            cmd+="${cmd:+ }$(printf '%q' "$a")"
+        done
+    elif [ -n "${AMD_LLM_API_KEY:-}" ] && { [[ $cmd == *"$AMD_LLM_API_KEY"* ]] ||
+            [[ $cmd == *"$(printf '%q' "$AMD_LLM_API_KEY")"* ]]; }; then
+        die "the recorded command contains the key's value; relaunch with -- <agent command>"
+    fi
     [ -d "$dir" ] || die "workdir $dir is gone"
+    logs_writable "$t"
     check_key "$session" || [ "$force" = 1 ] || exit 1
 
-    local target="=$session:=$eng" full="$cmd; exec bash" state
-    if tmux has-session -t "=$session" 2>/dev/null &&
+    local full="$cmd; exec bash" target=""
+    # The recorded window, even if renamed; ids restart with the tmux server, so only in the
+    # recorded session.
+    if [ -n "$wid" ] &&
+        [ "$(tmux display-message -p -t "$wid" '#{session_name}' 2>/dev/null)" = "$session" ]; then
+        target=$wid
+    elif tmux has-session -t "=$session" 2>/dev/null &&
         tmux list-windows -t "=$session" -F '#{window_name}' | grep -qxF -- "$eng"; then
-        # The window runs "<cmd>; exec bash": while the agent (or a wrapper) runs, the pane's
-        # shell has a child; after it exits, the pane is the idle bash, or dead.
-        local pane dead pid kids
-        pane=$(tmux list-panes -t "$target" -F '#{pane_dead} #{pane_pid}') ||
-            die "cannot read the panes of window $eng in $session; nothing changed"
-        read -r dead pid <<<"${pane%%$'\n'*}"
-        case $dead in
-            1) ;;
-            0) kids=$(pane_children "$pid") ||
-                   die "cannot tell whether window $eng in $session still runs an agent (pane pid '$pid'); nothing changed"
-               [ -z "$kids" ] ||
-                   die "window $eng in $session still runs '$kids'; read it, and stop that agent first if it is stuck" ;;
-            *) die "unexpected pane state '$pane' for window $eng in $session; nothing changed" ;;
-        esac
-        tmux respawn-window -k -t "$target" -c "$dir" "$full"
-    elif tmux has-session -t "=$session" 2>/dev/null; then
-        tmux new-window -d -t "=$session:" -n "$eng" -c "$dir" "$full"
-    else
-        tmux new-session -d -s "$session" -n "$eng" -c "$dir" "$full"
+        target="=$session:=$eng"
     fi
-    rec="$(now) $eng respawn session=$session dirq=$(printf '%q' "$dir") cmd=$cmd"
-    echo "$rec" >>"$t/launch.log"
-    echo "respawned: $rec"
+    if [ -n "$target" ]; then
+        window_idle "$target" "window $eng ($target)"
+        tmux respawn-window -k -t "$target" -c "$dir" "$full"
+        wid=$(tmux display-message -p -t "$target" '#{window_id}') || wid=""
+    elif tmux has-session -t "=$session" 2>/dev/null; then
+        wid=$(tmux new-window -d -P -F '#{window_id}' -t "=$session:" -n "$eng" -c "$dir" "$full")
+    elif [ "$newsess" = 1 ]; then
+        wid=$(tmux new-session -d -P -F '#{window_id}' -s "$session" -n "$eng" -c "$dir" "$full")
+    else
+        die "session $session is gone (retired?); nothing started. Use --new-session to recreate it"
+    fi
+    [[ $wid =~ ^@[0-9]+$ ]] || die "tmux gave no window id for $eng; look at session $session"
+    target=$wid
+    record "$t" "respawned" "$eng respawn session=$session window=$wid dirq=$(printf '%q' "$dir") cmd=$cmd"
 
     local msg="$t/brief/open_$eng.txt"
     if [ "$open" = 0 ]; then return 0; fi
