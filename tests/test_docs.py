@@ -1,0 +1,139 @@
+"""Documentation checks: links, anchors, the AGENTS.md symlink and preload budgets.
+
+Hermetic and stdlib-only; run with the other layer-1 Python tests:
+    python3 -B -m unittest discover -s tests -v
+"""
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+# Preload = CLAUDE.md + the role's SKILL.md, which every agent of that role reads first.
+# Bytes; the user's target is <= 0.8x the 70bd67c baseline (team concise, 2026-12-21).
+PRELOAD_BUDGET = {"controller": 45_000, "worker": 32_500, "engineer": 20_700}
+
+FENCE = re.compile(r"^\s*(```|~~~)")
+INLINE_CODE = re.compile(r"(`+)(.+?)\1")
+LINK = re.compile(r"!?\[(?:[^\]\[]|\[[^\]]*\])*\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
+HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
+HTML_ANCHOR = re.compile(r"<a\s+(?:id|name)=\"([^\"]+)\"")
+EXTERNAL = re.compile(r"^[a-z][a-z0-9+.-]*:", re.I)  # http:, https:, mailto:, ...
+
+
+def tracked_markdown():
+    out = subprocess.run(["git", "-C", str(ROOT), "ls-files", "*.md"],
+                         capture_output=True, text=True, check=True).stdout
+    return [ROOT / p for p in out.splitlines() if (ROOT / p).is_file()]
+
+
+def prose_lines(text):
+    """(line number, line) outside fenced code blocks."""
+    fenced = False
+    for n, line in enumerate(text.splitlines(), 1):
+        if FENCE.match(line):
+            fenced = not fenced
+            continue
+        if not fenced:
+            yield n, line
+
+
+def slug(heading):
+    """GitHub's heading anchor: rendered text, lowercased, punctuation dropped, spaces -> '-'."""
+    parts = INLINE_CODE.split(heading)  # [prose, ticks, code, ticks, code, ..., prose]
+    text = ""
+    for i, part in enumerate(parts):
+        if i % 3 == 0:  # prose: links render as their text; inline HTML renders as nothing
+            part = re.sub(r"<[^>]+>", "", re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", part))
+        elif i % 3 == 1:
+            continue
+        text += part
+    text = text.lower()
+    text = "".join(c for c in text if c.isalnum() or c in " -_")
+    return text.replace(" ", "-")
+
+
+def anchors(path, cache={}):
+    if path not in cache:
+        found, seen = set(), {}
+        for _, line in prose_lines(path.read_text()):
+            found.update(HTML_ANCHOR.findall(line))
+            m = HEADING.match(line)
+            if m:
+                base = slug(m.group(2))
+                k = seen.get(base, 0)
+                seen[base] = k + 1
+                found.add(base if k == 0 else f"{base}-{k}")
+        cache[path] = found
+    return cache[path]
+
+
+def links(path):
+    for n, line in prose_lines(path.read_text()):
+        for m in LINK.finditer(INLINE_CODE.sub("", line)):
+            yield n, m.group(1)
+
+
+def rel(path):
+    return path.relative_to(ROOT) if path.is_relative_to(ROOT) else path
+
+
+def broken_links(path):
+    for n, target in links(path):
+        if EXTERNAL.match(target):
+            continue
+        file_part, _, anchor = target.partition("#")
+        dest = (path.parent / file_part).resolve() if file_part else path
+        where = f"{rel(path)}:{n}: {target}"
+        if not dest.exists():
+            yield f"{where}: no such file"
+        elif anchor and dest.suffix == ".md" and anchor not in anchors(dest):
+            yield f"{where}: no heading or <a id> '{anchor}' in {rel(dest)}"
+
+
+class SlugTests(unittest.TestCase):
+    def test_slug_matches_github_for_the_repos_heading_styles(self):
+        self.assertEqual(slug("Servers, benchmarks, other revisions, A-B-A, bisect → `oaka`"),
+                         "servers-benchmarks-other-revisions-a-b-a-bisect--oaka")
+        self.assertEqual(slug("Your record — your artifact root"), "your-record--your-artifact-root")
+        self.assertEqual(slug("`akao init <nick> <name> [--image <tag>]`"),
+                         "akao-init-nick-name---image-tag")
+        self.assertEqual(slug("1. Hermetic: `cargo test` (~30 s, no GPU, no network)"),
+                         "1-hermetic-cargo-test-30-s-no-gpu-no-network")
+        self.assertEqual(slug("Build & test"), "build--test")
+
+    def test_checker_reports_a_missing_file_and_a_missing_anchor(self):
+        with tempfile.TemporaryDirectory() as td:
+            doc = Path(td) / "doc.md"
+            doc.write_text("# Top\n\n[ok](#top) [gone](#nowhere) [file](missing.md)\n"
+                           "```\n[ignored](in-a-fence.md)\n```\n`[ignored](inline.md)`\n")
+            problems = list(broken_links(doc))
+        self.assertEqual(len(problems), 2, problems)
+        self.assertIn("'nowhere'", problems[0])
+        self.assertIn("no such file", problems[1])
+
+
+class DocTests(unittest.TestCase):
+    def test_relative_links_and_anchors_resolve(self):
+        problems = [p for f in tracked_markdown() for p in broken_links(f)]
+        self.assertEqual(problems, [], "\n" + "\n".join(problems))
+
+    def test_agents_md_is_a_symlink_to_claude_md(self):
+        agents = ROOT / "AGENTS.md"
+        self.assertTrue(agents.is_symlink(), "AGENTS.md must be a symlink, not a copy")
+        self.assertEqual(agents.resolve(), (ROOT / "CLAUDE.md").resolve())
+
+    def test_role_preloads_stay_within_budget(self):
+        base = len((ROOT / "CLAUDE.md").read_bytes())
+        over = []
+        for role, budget in PRELOAD_BUDGET.items():
+            size = base + len((ROOT / f"skills/{role}/SKILL.md").read_bytes())
+            if size > budget:
+                over.append(f"{role}: CLAUDE.md + skills/{role}/SKILL.md = {size} B > {budget} B")
+        self.assertEqual(over, [], "\n" + "\n".join(over))
+
+
+if __name__ == "__main__":
+    unittest.main()
