@@ -37,6 +37,43 @@ if r.get("hasTrustDialogAccepted") is not True:
     os.replace(t, p)
 "#;
 
+/// Read-only worker-process probe. Return only PIDs, never command arguments.
+const AGENT_PROBE: &str = r#"# akao live-agent check: return PIDs for the same canonical working directory.
+import json
+import os
+import sys
+
+wanted = os.path.realpath(sys.argv[1] or os.getcwd())
+matches = []
+for pid in os.listdir('/proc'):
+    if not pid.isdigit():
+        continue
+    try:
+        with open('/proc/' + pid + '/cmdline', 'rb') as f:
+            cmd = [x.decode(errors='replace') for x in f.read().split(b'\0') if x]
+        if not cmd:
+            continue
+        exe = os.path.basename(cmd[0])
+        agent, args = exe, cmd[1:]
+        if exe in ('node', 'nodejs', 'bun', 'bash', 'sh') and len(cmd) > 1:
+            agent, args = os.path.basename(cmd[1]), cmd[2:]
+            if 'claude-code' in cmd[1] and agent == 'cli.js':
+                agent = 'claude'
+        if agent not in ('claude', 'codex') or (agent == 'codex' and args[:1] == ['app-server']):
+            continue
+        with open('/proc/' + pid + '/stat') as f:
+            state = f.read().rsplit(')', 1)[1].split()[0]
+        if state == 'Z':
+            continue
+        if os.path.realpath(os.readlink('/proc/' + pid + '/cwd')) == wanted:
+            matches.append(int(pid))
+    except (FileNotFoundError, ProcessLookupError):
+        continue
+    except PermissionError:
+        sys.exit('cannot inspect live process ' + pid)
+print(json.dumps(sorted(matches)))
+"#;
+
 pub struct Options {
     pub nick: String,
     pub name: String,
@@ -48,6 +85,8 @@ pub struct Options {
     pub resume: Option<String>,
     /// The tmux session [default: the current one].
     pub session: Option<String>,
+    /// Bypass the advisory same-cwd live-agent check.
+    pub force: bool,
 }
 
 /// The command the window runs.  `$AKAO_REPO_ROOT` is the worker's, expanded by its shell.
@@ -148,6 +187,24 @@ pub fn run(state: &State, r: &Runner, opts: &Options) -> Result<()> {
         }
     }
 
+    if !opts.force {
+        let found = r
+            .query(&docker(&[
+                "exec",
+                &container,
+                "python3",
+                "-I",
+                "-c",
+                AGENT_PROBE,
+                opts.cwd.as_deref().unwrap_or(""),
+            ]))
+            .context("cannot check live worker agents (--force bypasses this advisory check)")?;
+        let pids: Vec<u32> = serde_json::from_str(found.trim()).context("invalid live-agent probe output")?;
+        if !pids.is_empty() {
+            bail!("{container} already has live agents in this working directory (PIDs {pids:?}); inspect them before resuming (--force bypasses this advisory check)");
+        }
+    }
+
     let config_root = format!("AKAO_CONFIG_ROOT={}", state.root.display());
     let command = window_command(&host.nick, &container, opts);
     r.run(&tmux(&[
@@ -185,7 +242,71 @@ mod tests {
             resume_latest: false,
             resume: None,
             session: None,
+            force: false,
         }
+    }
+
+    #[test]
+    fn live_agent_probe_matches_canonical_cwd_and_excludes_the_daemon() {
+        use std::os::unix::process::CommandExt;
+        use std::process::{Child, Command, Stdio};
+        struct Scratch {
+            root: std::path::PathBuf,
+            children: Vec<Child>,
+        }
+        impl Drop for Scratch {
+            fn drop(&mut self) {
+                for child in &mut self.children {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                }
+                let _ = std::fs::remove_dir_all(&self.root);
+            }
+        }
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let mut scratch = Scratch {
+            root: std::env::temp_dir().join(format!("akao-open-probe-{}-{stamp}", std::process::id())),
+            children: Vec::new(),
+        };
+        std::fs::create_dir_all(scratch.root.join("other")).unwrap();
+        std::os::unix::fs::symlink(&scratch.root, scratch.root.join("alias")).unwrap();
+        let cli = scratch.root.join("node_modules/claude-code/cli.js");
+        std::fs::create_dir_all(cli.parent().unwrap()).unwrap();
+        let body = "import time; time.sleep(30)\n";
+        std::fs::write(&cli, body).unwrap();
+        std::fs::write(scratch.root.join("app-server"), body).unwrap();
+        for (name, args) in [
+            ("claude", vec!["-c", "import time; time.sleep(30)"]),
+            ("node", vec![cli.to_str().unwrap()]),
+            ("codex", vec!["app-server"]),
+        ] {
+            scratch.children.push(
+                Command::new("python3")
+                    .arg0(name)
+                    .args(args)
+                    .current_dir(&scratch.root)
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn()
+                    .unwrap(),
+            );
+        }
+        let probe = |cwd: &std::path::Path| {
+            let out = Command::new("python3")
+                .args(["-I", "-c", AGENT_PROBE, cwd.to_str().unwrap()])
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+            serde_json::from_slice::<Vec<u32>>(&out.stdout).unwrap()
+        };
+        let mut expected = vec![scratch.children[0].id(), scratch.children[1].id()];
+        expected.sort_unstable();
+        assert_eq!(probe(&scratch.root), expected);
+        assert_eq!(probe(&scratch.root.join("alias")), expected);
+        assert!(probe(&scratch.root.join("other")).is_empty());
     }
 
     #[test]

@@ -32,6 +32,12 @@ if a[:1]==['-w']: os.chdir(a[1]); a=a[2:]
 assert a[0]=='akao_worker',a
 a=a[1:]
 if a[:2]==['test','-d']: sys.exit(0 if Path(a[2]).is_dir() else 1)
+if a[:3]==['python3','-I','-c']:
+    if os.environ.get('FAKE_AGENT_PROBE_DENIED'): print('process probe denied',file=sys.stderr); sys.exit(35)
+    if os.environ.get('FAKE_AGENT_PROBE_BAD_JSON'): print('not json'); sys.exit(0)
+    wanted=Path(a[4] or r/'worker').resolve()
+    current=os.environ.get('FAKE_AGENT_CWD')
+    print(json.dumps([4242] if current and Path(current).resolve()==wanted else [])); sys.exit(0)
 assert a[:2]==['bash','-lc'],a
 # Model the worker shell without reading real login profiles or invoking a real agent.
 os.environ['AKAO_REPO_ROOT']=os.environ.get('FAKE_WORKER_REPO','worker repo with spaces')
@@ -157,4 +163,46 @@ fn open_refuses_duplicate_windows_missing_sessions_workers_and_directories() {
     assert!(s.events("agent.jsonl").is_empty());
     let (code, out) = s.run(&["open", "fakebox", "worker", "--continue", "--resume", "id"]);
     assert_ne!(code, 0, "{out}");
+}
+
+#[test]
+fn open_refuses_same_cwd_live_agents_and_force_bypasses_only_that_check() {
+    let s = sandbox("open-live");
+    let cwd = s.path("worker/task");
+    fs::create_dir(&cwd).unwrap();
+    let args = ["open", "fakebox", "worker", "--cwd", cwd.to_str().unwrap()];
+    let (code, out) = output(s.command(&args).env("FAKE_AGENT_CWD", &cwd));
+    assert_ne!(code, 0, "{out}");
+    assert!(out.contains("already has live agents"), "{out}");
+    assert!(!s.events("tmux.jsonl").iter().any(|a| a[0] == "new-window"));
+    let mut force = args.to_vec();
+    force.push("--force");
+    let (code, out) = output(s.command(&force).env("FAKE_AGENT_CWD", &cwd));
+    assert_eq!(code, 0, "{out}");
+    assert!(s.events("tmux.jsonl").iter().any(|a| a[0] == "new-window"));
+    let (code, out) = output(s.command(&force).env("FAKE_WINDOWS", "worker"));
+    assert_ne!(code, 0, "{out}");
+    assert!(out.contains("already has a window"), "{out}");
+}
+
+#[test]
+fn open_uses_the_default_cwd_allows_other_dirs_and_preserves_probe_errors() {
+    let s = sandbox("open-default-live");
+    let (code, out) = output(
+        s.command(&["open", "fakebox", "worker"])
+            .env("FAKE_AGENT_CWD", s.path("worker")),
+    );
+    assert_ne!(code, 0, "{out}");
+    assert!(out.contains("already has live agents"), "{out}");
+    let (code, out) = output(
+        s.command(&["open", "fakebox", "worker"])
+            .env("FAKE_AGENT_CWD", s.path("other")),
+    );
+    assert_eq!(code, 0, "{out}");
+    for flag in ["FAKE_AGENT_PROBE_DENIED", "FAKE_AGENT_PROBE_BAD_JSON"] {
+        let s = sandbox(flag);
+        let (code, out) = output(s.command(&["open", "fakebox", "worker"]).env(flag, "1"));
+        assert_ne!(code, 0, "{out}");
+        assert!(!s.events("tmux.jsonl").iter().any(|a| a[0] == "new-window"));
+    }
 }

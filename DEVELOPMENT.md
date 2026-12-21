@@ -275,6 +275,9 @@ not a reservation, so creation rejects a number taken since preview.
 
 `open::window_command` builds one `tmux new-window` command and passes
 `AKAO_CONFIG_ROOT`; `$AKAO_REPO_ROOT` remains for expansion in the worker shell.
+Its read-only Python /proc probe compares canonical cwd for known live agents,
+ignores Codex app-server daemons and returns only PIDs. Probe errors fail the
+launch; `--force` skips that advisory check. This snapshot is not a writer lock.
 `rm` acts by container ID, treats failed stop/remove as a possible `--rm` race
 until `ps -a` proves absence, and removes a home only after checking every
 container's bind mounts.

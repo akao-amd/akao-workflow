@@ -133,6 +133,9 @@ enum Cmd {
         /// tmux session to open the window in [default: the current one]
         #[arg(long)]
         session: Option<String>,
+        /// Bypass the advisory same-cwd live-agent check
+        #[arg(long)]
+        force: bool,
         /// Print the commands that would change anything instead of running them
         #[arg(long)]
         dry_run: bool,
@@ -352,6 +355,7 @@ fn run(cli: Cli) -> Result<()> {
             resume_latest,
             resume,
             session,
+            force,
             dry_run,
         } => {
             let runner = exec::Runner::new(dry_run)?;
@@ -365,6 +369,7 @@ fn run(cli: Cli) -> Result<()> {
                     resume_latest,
                     resume,
                     session,
+                    force,
                 },
             )
         }

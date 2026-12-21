@@ -324,7 +324,7 @@ console file into the directory as `BRIEF.md`. The final output line is
 
 ### `akao open`
 
-`akao open <nick> <name> [--cwd <dir>] [--continue | --resume <id>] [--session <s>]`
+`akao open <nick> <name> [--cwd <dir>] [--continue | --resume <id>] [--session <s>] [--force]`
 opens the worker's `claude` in a new tmux window named `<name>` on the console,
 using the current tmux session or `--session`. It runs
 `docker -H ssh://<nick> exec -it [-w <dir>] akao_<name> bash -lc 'exec claude --add-dir $AKAO_REPO_ROOT'`.
@@ -332,6 +332,11 @@ The login shell loads the gateway key, and the worker's `~/.bash_profile` also c
 its JIT and compile caches; see [Shells](CLAUDE.md#shells-non-login-unless-a-login-is-needed).
 The window receives the console's `AKAO_CONFIG_ROOT` so Docker's SSH wrapper uses
 the correct SSH configuration.
+
+Before launch, a read-only process probe refuses a second live Claude/Codex agent
+in the same canonical cwd, including directory aliases. `--force` bypasses this
+advisory snapshot check; keep the no-two-writers rule and inspect orphaned agents
+before resuming. It does not change the existing duplicate-window refusal.
 
 Before launch, `akao open` makes a best-effort update to the worker's `~/.claude.json`,
 setting `projects[<clone>].hasTrustDialogAccepted` while preserving other keys.
