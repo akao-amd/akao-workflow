@@ -1,121 +1,68 @@
 #!/bin/bash
-# Push a fork branch with explicit creation or replacement semantics:
-#
-#   MODE=new    -- first push of a branch; refuses if it already exists remotely.
-#   MODE=amend  -- replace an existing branch; --force-with-lease pinned to LEASE,
-#                  refuses if the remote has moved off LEASE.
-#
-# RUN FROM THE CONTROLLER, which holds the token:
-#   docker exec -e GH_TOKEN="$GH_TOKEN" akao_<c> \
-#     env WT=<repo> BRANCH=<b> FORK=<owner/repo> MODE=amend LEASE=<sha> \
-#     bash ${AKAO_REPO_ROOT:-/root/akao-workflow}/skills/worker/scripts/safe_push.sh 2>&1 \
-#     | sed "s|$GH_TOKEN|<token>|g"
-#
-# Guards:
-#  * Fetch fork refs before pushing. New remotes lack tracking refs, which makes
-#    pre-commit's pre-push hook fall back to --all-files and check unrelated files.
-#  * Refuse a hook range starting at a root commit; fetching did not bound it.
-#  * MODE=amend pins --force-with-lease to the supplied SHA, not a tracking ref.
-#    Refuse a moved branch so replacement cannot discard intervening work.
-#  * Remove the token remote on EXIT, including failure. Worktrees share config
-#    under --git-common-dir; their local .git is a pointer file. Check the shared
-#    config for token patterns and credential-bearing @github.com URLs.
-set -eu
+# Push a user-requested fork/PR branch from the worker; GH_TOKEN stays in its environment.
+# WT=<repo> BRANCH=<branch> FORK=<owner/repo> MODE=new|amend [LEASE=<sha>] bash safe_push.sh
+# gh's Git credential helper authenticates a token-free remote. All output is masked here.
+# new requires an absent remote branch; amend pins force-with-lease to the supplied SHA.
+set -euo pipefail
+: "${GH_TOKEN:?GH_TOKEN must be set in the worker environment}"
+command -v python3 >/dev/null
+exec > >(python3 -u -c 'import os,sys
+key=os.environ["GH_TOKEN"]
+for line in sys.stdin:
+    sys.stdout.write(line.replace(key, "<masked>")); sys.stdout.flush()') 2>&1
 
-WT="${WT:?set WT to the repo path}"
-BRANCH="${BRANCH:?set BRANCH}"
-FORK="${FORK:?set FORK as owner/repo}"
-MODE="${MODE:?set MODE=new or MODE=amend}"
-REMOTE="${REMOTE:-mine}"
-: "${GH_TOKEN:?GH_TOKEN must be passed in via docker exec -e}"
-[ "$MODE" = "amend" ] && LEASE="${LEASE:?MODE=amend needs LEASE (the sha you are replacing)}"
-
+WT=${WT:?set WT to the repo path}
+BRANCH=${BRANCH:?set BRANCH}
+FORK=${FORK:?set FORK as owner/repo}
+MODE=${MODE:?set MODE=new or MODE=amend}
+REMOTE=${REMOTE:-akao-push-$$}
+case $MODE in new|amend) ;; *) echo "invalid MODE: use new or amend" >&2; exit 2 ;; esac
+[[ $FORK =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { echo "invalid FORK" >&2; exit 2; }
+if [ "$MODE" = amend ]; then : "${LEASE:?MODE=amend needs LEASE}"; fi
 cd "$WT"
+git check-ref-format --branch "$BRANCH" >/dev/null
+[ "$BRANCH" != main ] || { echo "use the worker's fast-forward main workflow" >&2; exit 2; }
 COMMON_DIR=$(cd "$(git rev-parse --git-common-dir)" && pwd)
-
-scrub() {
-  echo
-  echo "=== scrub the token remote ==="
-  git remote remove "$REMOTE" 2>/dev/null || true
-  echo "  refs/remotes/$REMOTE/* left: $(git for-each-ref --format='%(refname)' "refs/remotes/$REMOTE/*" | wc -l)"
-  echo "  shared config = ${COMMON_DIR}/config"
-  if grep -qE 'ghp_|github_pat_|gho_|@github\.com' "${COMMON_DIR}/config"; then
-    echo "  !! TOKEN OR CREDENTIAL-BEARING URL STILL IN ${COMMON_DIR}/config"
-    return 1
-  fi
-  echo "  clean: no token and no credential-bearing URL in the shared config"
+created=0
+finish() {
+    local rc=$?
+    trap - EXIT
+    if [ "$created" = 1 ]; then
+        git remote remove "$REMOTE" || { [ "$rc" != 0 ] || rc=1; }
+    fi
+    if grep -qE 'ghp_|github_pat_|gho_|https?://[^/[:space:]]+@github\.com' "$COMMON_DIR/config"; then
+        echo "credential marker remains in shared Git config" >&2
+        [ "$rc" != 0 ] || rc=1
+    fi
+    exit "$rc"
 }
-trap scrub EXIT
-
-LOCAL_SHA="$(git rev-parse "$BRANCH")"
-echo "=== what is about to be pushed ==="
-echo "  mode     : $MODE"
-echo "  branch   : $BRANCH"
-echo "  local    : $LOCAL_SHA"
+trap finish EXIT
+if git remote get-url "$REMOTE" >/dev/null 2>&1; then
+    echo "remote $REMOTE already exists; choose another REMOTE" >&2; exit 2
+fi
+LOCAL_SHA=$(git rev-parse "$BRANCH")
 if [ -n "${EXPECT_LOCAL:-}" ] && [ "$LOCAL_SHA" != "$EXPECT_LOCAL" ]; then
-  echo "  !! local branch is not EXPECT_LOCAL ($EXPECT_LOCAL) -- NOT pushing."; exit 2
+    echo "local branch is not EXPECT_LOCAL; refusing" >&2; exit 2
 fi
-git log -1 --format='  subject  : %s%n  author   : %an <%ae>%n  committer: %cn <%ce>' "$BRANCH"
-
-echo
-echo "=== working tree must be clean ==="
-[ -z "$(git status --porcelain | grep -v '^??' || true)" ] || {
-  echo "  !! tracked modifications present -- NOT pushing."; git status --short; exit 2; }
-echo "  clean"
-
-echo
-echo "=== add token remote ==="
-git remote remove "$REMOTE" 2>/dev/null || true
-git remote add "$REMOTE" "https://${GH_TOKEN}@github.com/${FORK}.git"
-echo "  $REMOTE -> https://<token>@github.com/${FORK}.git"
-
-echo
-echo "=== fetch the fork's refs BEFORE pushing (keeps pre-push off --all-files) ==="
+[ -z "$(git status --porcelain --untracked-files=no)" ] || { echo "tracked modifications; refusing" >&2; exit 2; }
+gh auth setup-git
+git remote add "$REMOTE" "https://github.com/${FORK}.git"
+created=1
 git fetch -q "$REMOTE" "+refs/heads/*:refs/remotes/$REMOTE/*"
-echo "  fetched $(git for-each-ref --format='%(refname)' "refs/remotes/$REMOTE/*" | wc -l) refs"
-FIRST_ANC=$(git rev-list "$BRANCH" --topo-order --reverse --not --remotes="$REMOTE" | head -1)
-if [ -z "$FIRST_ANC" ]; then
-  echo "  nothing to check: every commit is already on the fork"
-else
-  echo "  hook range: $(git rev-list "$BRANCH" --not --remotes="$REMOTE" | wc -l) commits, $(git diff --name-only "${FIRST_ANC}^" "$BRANCH" 2>/dev/null | wc -l) files"
-  if git rev-list --max-parents=0 "$BRANCH" | grep -qx "$FIRST_ANC"; then
-    echo "  !! first ancestor is a ROOT commit -- the hook would run --all-files. Refusing."; exit 5
-  fi
+revs=$(git rev-list "$BRANCH" --topo-order --reverse --not --remotes="$REMOTE")
+first=${revs%%$'\n'*}
+if [ -n "$first" ] && ! git rev-parse "$first^" >/dev/null 2>&1; then
+    echo "hook range starts at a root commit; refusing" >&2; exit 5
 fi
-
-echo
-echo "=== pre-flight for MODE=$MODE ==="
-REMOTE_NOW=$(git ls-remote "$REMOTE" "refs/heads/${BRANCH}" | cut -f1 || true)
-echo "  remote now : ${REMOTE_NOW:-<absent>}"
-if [ "$MODE" = "new" ]; then
-  if [ -n "$REMOTE_NOW" ]; then
-    echo "  !! MODE=new but the branch already exists remotely. Use MODE=amend with LEASE=$REMOTE_NOW."; exit 3
-  fi
-  echo "  absent -- safe to create"
+REMOTE_NOW=$(git ls-remote "$REMOTE" "refs/heads/$BRANCH" | cut -f1)
+if [ "$MODE" = new ]; then
+    [ -z "$REMOTE_NOW" ] || { echo "branch already exists remotely; refusing" >&2; exit 3; }
+    # An empty lease atomically guards creation if another publisher races this check.
+    git push --force-with-lease="refs/heads/$BRANCH:" "$REMOTE" "$BRANCH:$BRANCH"
 else
-  if [ -z "$REMOTE_NOW" ]; then
-    echo "  !! MODE=amend but the branch is GONE from the fork. Investigate before recreating."; exit 3
-  fi
-  if [ "$REMOTE_NOW" != "$LEASE" ]; then
-    echo "  !! the branch MOVED off LEASE ($LEASE). A force would destroy what arrived."
-    echo "  !! re-fetch, inspect ${REMOTE_NOW}, redo the amend on top of it."; exit 3
-  fi
-  echo "  lease intact -- safe to replace"
+    [ -n "$REMOTE_NOW" ] && [ "$REMOTE_NOW" = "$LEASE" ] || { echo "remote branch moved or disappeared; refusing" >&2; exit 3; }
+    git push --force-with-lease="refs/heads/$BRANCH:$LEASE" "$REMOTE" "$BRANCH:$BRANCH"
 fi
-
-echo
-echo "=== push ==="
-if [ "$MODE" = "new" ]; then
-  git push "$REMOTE" "${BRANCH}:${BRANCH}"
-else
-  git push --force-with-lease="refs/heads/${BRANCH}:${LEASE}" "$REMOTE" "${BRANCH}:${BRANCH}"
-fi
-
-echo
-echo "=== after ==="
-PUSHED=$(git ls-remote "$REMOTE" "refs/heads/${BRANCH}" | cut -f1)
-echo "  remote ${BRANCH} = ${PUSHED}"
-echo "  local  ${BRANCH} = $LOCAL_SHA"
-[ "$PUSHED" = "$LOCAL_SHA" ] || { echo "  !! MISMATCH"; exit 4; }
-echo "  MATCH -- push confirmed"
-echo "  browse: https://github.com/${FORK}/tree/${BRANCH}"
+PUSHED=$(git ls-remote "$REMOTE" "refs/heads/$BRANCH" | cut -f1)
+[ "$PUSHED" = "$LOCAL_SHA" ] || { echo "remote SHA mismatch" >&2; exit 4; }
+printf 'push confirmed: %s %s\n' "$BRANCH" "$LOCAL_SHA"

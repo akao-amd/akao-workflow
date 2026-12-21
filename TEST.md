@@ -27,6 +27,9 @@ The Python suite also checks tracked Markdown links/anchors, the AGENTS symlink
 and role preload budgets (`test_docs.py`), plus controller team and tmux-send
 scripts against a tmux stand-in (`test_team.py`, `test_tsend.py`).
 
+`test_worker_push.py` exercises token-free fork pushes, internal masking,
+lease/creation races and failure cleanup using scratch Git repos and gh/remote stand-ins.
+
 ### Standalone callback client
 
 Keep `tests/test_local_agent.py` hermetic: loopback stand-ins, no live bridge or
