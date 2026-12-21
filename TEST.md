@@ -29,6 +29,8 @@ scripts against a tmux stand-in (`test_team.py`, `test_tsend.py`).
 
 `test_worker_push.py` exercises token-free fork pushes, internal masking,
 lease/creation races and failure cleanup using scratch Git repos and gh/remote stand-ins.
+`test_worker_commit.py` uses a rewriting hook to verify exhaustion failure,
+settling amendments and immediate lint-failure handling.
 
 ### Standalone callback client
 

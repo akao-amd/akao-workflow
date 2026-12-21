@@ -5,7 +5,7 @@
 #
 # isort, ruff --fix, ruff-format and trailing-whitespace can rewrite files before
 # returning nonzero. A valid pass exits 0 and changes nothing. Try up to four passes;
-# the final status alone does not establish that a clean-pass verdict was reached.
+# exhaustion fails; success requires an exit-0 pass that changes nothing.
 # SGLang runs the same hooks on PRs.
 #
 # Install commit and pre-push hooks. Scope checks with --files to this branch's
@@ -51,6 +51,7 @@ echo
 echo "=== scope: files this branch changes vs $MAIN ==="
 echo "$FILES" | sed 's/^/  /'
 
+PASSED=0
 for attempt in 1 2 3 4; do
   echo
   echo "=== pre-commit pass $attempt ==="
@@ -70,11 +71,17 @@ for attempt in 1 2 3 4; do
   fi
   if [ $RC -eq 0 ]; then
     echo "  PASS: exit 0 and nothing changed. Verdict reached on pass $attempt."
+    PASSED=1
     break
   fi
   echo "  !! exit $RC with no file change -- a real lint failure, not a rewrite."
   exit 4
 done
+
+if [ "$PASSED" -ne 1 ]; then
+  echo "  !! four passes ended without a clean pass -- NOT a successful check."
+  exit 4
+fi
 
 echo
 echo "=== final state ==="

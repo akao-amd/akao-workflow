@@ -62,8 +62,7 @@ It checks the branch's changed files with `--files`, never `--all-files`, and re
 up to four passes, folding rewrites into the commit with `--amend --no-edit`.
 A valid pass exits 0 **and** changes nothing. The script refuses unset/root email
 identity. A nonzero exit without file changes is a lint failure, not a rewrite.
-Exhausting four passes can still return 0; that exit code alone is not a clean-pass
-verdict.
+Exhausting four passes fails; success requires an exit-0 pass that changes nothing.
 
 > isort sorts digit runs numerically: `is_gfx95_supported` precedes
 > `is_gfx1250_supported` (95 < 1250). Let the hook sort imports.
