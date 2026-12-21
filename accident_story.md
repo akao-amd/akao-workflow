@@ -72,6 +72,13 @@ code. Rule: controller "Experiments" (identify by content; check the bytes that 
 `perf record` on a VM added 221% host cycles. Rule: controller "Experiments" (keep profiled
 evidence apart from performance evidence).
 
+<a id="aiter-review"></a>
+### 12-07: an AITER maintainer's review
+
+An AITER maintainer's review of our PRs produced the first three upstream rules: look for existing PRs
+before writing a kernel, prefer extending an existing kernel, and add tests only for what nothing else
+reaches. Rule: skills/upstream-pr.
+
 <a id="ww50-team-briefs"></a>
 ### ww48–50: team briefs without a role
 
@@ -162,13 +169,6 @@ A 107 GB core dump filled a disk. Rule: controller "Briefs" (core dumps excluded
 
 A GitHub token typed in an approved command was saved verbatim by Claude Code in
 `.claude/settings.local.json`. `.claude/` is now git-ignored. Rule: CLAUDE.md "Credentials".
-
-<a id="aiter-review"></a>
-### 12-07: an AITER maintainer's review
-
-An AITER maintainer's review of our PRs produced the first three upstream rules: look for existing PRs
-before writing a kernel, prefer extending an existing kernel, and add tests only for what nothing else
-reaches. Rule: skills/upstream-pr.
 
 <a id="own-goal-reviews"></a>
 ### Reviews that confirmed only our goal

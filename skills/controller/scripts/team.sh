@@ -253,13 +253,17 @@ cmd_launch() {
     echo "launched: $rec"
 }
 
-# Undo printf %q for a word of plain characters and backslash escapes; status 1 otherwise.
+# Undo printf %q for a word of plain characters and backslash escapes (`\ `, `\'`, ...);
+# status 1 for anything else, such as $'...' quoting or an unescaped quote. No eval.
 unq() {
     local w=$1 out="" c
-    [[ $w != *"'"* && $w != *'"'* && $w != '$'* ]] || return 1
+    [[ $w != '$'* ]] || return 1
     while [ -n "$w" ]; do
         c=${w:0:1}; w=${w:1}
-        if [ "$c" = '\' ]; then [ -n "$w" ] || return 1; c=${w:0:1}; w=${w:1}; fi
+        case $c in
+            \\) [ -n "$w" ] || return 1; c=${w:0:1}; w=${w:1} ;;
+            \'|\") return 1 ;;
+        esac
         out+=$c
     done
     printf '%s' "$out"

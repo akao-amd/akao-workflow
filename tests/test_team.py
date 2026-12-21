@@ -341,7 +341,7 @@ class TeamTests(unittest.TestCase):
 
     def test_respawn_keeps_a_command_with_cmd_and_a_directory_with_spaces(self):
         self.init()
-        work = self.tmp / "my work cmd=x"
+        work = self.tmp / "Alan's \"my\" work cmd=x"
         work.mkdir()
         cmd = ["bash", "-c", "echo cmd=hello", "cmd=two", "it's"]
         self.run_team("launch", self.team, "opus", work, "--", *cmd)
