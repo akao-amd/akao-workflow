@@ -65,7 +65,8 @@ Find this week's workers with
 
 Always pass `--context <nick>` to Docker: init changes the console-wide current
 context. To bring up a worker while another on that host measures, use
-`akao init ... --keep-infx`: the host's InferenceX checkout is shared.
+`akao init ... --keep-infx`: the host's InferenceX checkout is shared (other setup
+steps still run).
 
 **One state, one host home.** Every worker on a box writes under the home in hosts.tsv:
 the user's results and rsync source. Do not create another config root
@@ -101,7 +102,7 @@ After an SSH drop or console restart, first look for an orphaned agent
 verify its cwd is the task's, and stop it before resuming that conversation: never run
 two writers on one conversation. `--continue` selects the cwd's latest conversation,
 `--resume <id>` an exact one; use the ID when continuity matters. `/exit` ends the agent
-and its window.
+and its window. An agent in container-side tmux (containers from before 10-31): leave it.
 
 **Greenhouse GB300 trays** (`<NN>-f3`, NVIDIA ARM64, external cloud behind `gb300-proxy`)
 are loaned and reclaimed. Reach, probe, tunnel to or initialize only trays the user
@@ -171,7 +172,7 @@ version. Include:
   device). Check availability just before handoff; the worker checks again. Assign
   distinct ports (`port = ...`): workers on one box share its network.
 - **Measurement definition**: image; trees on task branches in
-  `<root>/repos/<repo>/<purpose>`; binaries in `<root>/bin/<name>/`; profiles
+  `<root>/repos/<repo>/<purpose>`; binaries in `<root>/bin/<name>/`, never the task dir; profiles
   (`oaka profile show`); model path; points; the reporting norm
   ([first run](../../oaka/README.md#fixed-sequence-throughput); older briefs used run 2:
   do not reinterpret historical numbers); gates and failure meaning; client-policy
@@ -208,7 +209,7 @@ Engineers develop or review for you on the console ([engineer skill](../engineer
 <root>/<NNN>_<team>/
   BRIEF.md            the current brief; keep every issued version as brief/v<k>.md
   BOARD.md            yours alone: assignments (owner, write scope), request queue, results
-  requests/ results/ reviews/ questions/ inbox/   bin/ping.sh (the engineers' ping)
+  requests/ results/ reviews/ questions/ inbox/   bin/ (ping.sh, team helper scripts)
   <engineer>/         that engineer's notes: ACK, STATUS, NOTE, READ_LOG, CARD
 <root>/repos/<repo>/<team>-<engineer>/    engineers' worktrees, never inside the team dir
 ```
@@ -370,7 +371,8 @@ For personal-Windows work such as OneDrive, use the supplied mailbox under the
 [callback contract](../../README.md#local-cursor-and-remote-agents). Have the laptop's
 bridge deliver `local_agent.py`, `auth.env` and the token-only file into each
 recipient's **exact container**: your private path is not visible to workers. Keep the
-job ID, origin host/container/task/session and result together.
+job ID, origin host/container/task/session and result together. A callback gives the
+helper no ownership of the user's tmux window.
 
 ## The day's summary
 
@@ -430,8 +432,10 @@ and oaka; `akao init` ships committed changes only; do not refresh a measuring w
 - **A worker push** (the user asked it to push to `origin/main`): its report names
   commit IDs. `git -C "$AKAO_REPO_ROOT" pull --rebase origin main`, then run the tests it
   could not run; report any failure.
-- **Saved profiles** arrive as patches too; profiles saved before 2026-10-10 under
-  `/<year>/oaka/profiles` need [recovery](../../SPEC.md#open-designs).
+- **Saved profiles** arrive as patches too. Profiles saved before 2026-10-10 under
+  `/<year>/oaka/profiles`: `akao cp` them into `$AKAO_REPO_ROOT/oaka/profiles/<model>/`
+  with any missing `extends` parents, fold layouts into the recipe as `[variant.<v>]`
+  (one file per profile), and commit ([why](../../SPEC.md#open-designs)).
 - Push only when the user asks.
 
 ## Teach the user English — `scripts/collect_english.sh`

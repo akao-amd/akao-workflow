@@ -95,9 +95,10 @@ An approval covers one sha. A new commit needs a new review.
   processes that are not yours.
 - Judge usability, then correctness, then performance. Report negative results.
 - Kits, gates and claims follow the controller skill's
-  [Experiments](../controller/SKILL.md#experiments) rules: pre-registered gates,
-  amendments with approval and negative controls, digest pins checked against the bytes
-  that run, same-build fixtures, labelled claims.
+  [Experiments](../controller/SKILL.md#experiments) rules: pre-registered gates;
+  amendments with approval and negative controls, keeping the original verdict; digest
+  pins checked against the bytes that run; same-build fixtures; claims labelled (as-run
+  or qualified, mechanism or policy).
 - Write only within your write scope. A request to "add" something to a record the
   controller owns means send it to the controller; ask if unsure.
 - Commit small, with platform-free messages when the work may go upstream; hand over as
