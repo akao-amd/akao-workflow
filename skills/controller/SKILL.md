@@ -26,7 +26,8 @@ given in conversation is not an environment variable: confirm it with
 `AKAO_CONTROLLER=<name> akao config ls` and pass it to akao yourself. Unnamed controllers
 share a root; `akao record` keeps their numbers distinct. For other numbered entries (team
 dirs, summaries), take the number from a fresh `ls` just before creating it and recheck.
-Create a record before its `NNN_<desc>/` inputs dir: `akao record` counts directories too.
+Create a record before its `NNN_<desc>/` inputs dir (`akao record` counts directories too):
+record without `--run`, write the inputs, then `bash` the record.
 
 Before running mutating akao or remote-box commands, record them with `akao record`, which
 writes the next `<root>/NNN_<desc>.sh` under a lock, with your one-line why (and who asked) as
