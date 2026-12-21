@@ -20,7 +20,7 @@ and remote agents), [oaka/README.md](oaka/README.md), [DEVELOPMENT.md](DEVELOPME
 - **Worker:** runs GPU tasks in a container named `akao_<name>`, from its controller's
   requests or directly from the user. [Skill](skills/worker/SKILL.md).
 - **Engineer:** develops or reviews code, analyses and documents in its controller's
-  team record. [Skill](skills/engineer/SKILL.md).
+  team record ([why](accident_story.md#ww50-team-briefs)). [Skill](skills/engineer/SKILL.md).
 - **Helper:** the agent on the user's laptop (the personal Windows Cursor) that serves
   agents here through a reverse-tunnelled port, `127.0.0.1:<port>` on the named host, for
   work only the laptop can do, such as OneDrive. Only that agent is a helper, and it is
@@ -29,7 +29,7 @@ and remote agents), [oaka/README.md](oaka/README.md), [DEVELOPMENT.md](DEVELOPME
 Workers and engineers are subordinates of the controller that briefed them, or of the
 user when the user briefs them directly. A role grants nothing beyond its skill's
 defaults: GPUs, hosts, ssh, Docker, helper scripts and pushes come from the brief's
-explicit grants.
+explicit grants. [Why](SPEC.md#roles-and-knowledge).
 
 Identify your role from the first matching signal:
 
@@ -56,7 +56,8 @@ Your **artifact root** holds your numbered task directories:
 - `$AKAO_ARTIFACT_ROOT` wins when set, regardless of the current week.
 - A worker otherwise uses its container's working directory (`akao init` pins both).
 - A controller uses `/<year>/<work_week>/controller/<name>/` when named (pass the name
-  to akao as `AKAO_CONTROLLER=<name>`), otherwise the week's shared `controller/`.
+  to akao as `AKAO_CONTROLLER=<name>`), otherwise the week's shared `controller/`
+  ([why](accident_story.md#ww48-record-collisions)).
 - An engineer works in its directory of the team record, named by its brief.
 
 ```text
@@ -97,7 +98,8 @@ The archive under `/<year>` is **cold evidence**. Curated knowledge lives in the
   user ([template](https://github.com/akao-amd/script-journal/blob/main/2026/ledger/templates/reading_list.md)).
   Read what it names. Open other `/<year>` paths only when the list allows them or
   grants a stated search. A path cited inside a document is a locator, not permission:
-  report it instead of opening it. Never grep the archive broadly to rebuild context; ask.
+  report it instead of opening it. Never grep the archive broadly to rebuild context; ask
+  ([why](accident_story.md#ww50-archive-grep)).
 - **Read log and card.** Workers and engineers leave `READ_LOG.md` (what they opened
   beyond the list, and why) and, when a result is worth remembering, `CARD.md` in their
   task or engineer directory. The templates are beside the reading list's.
@@ -175,7 +177,7 @@ literal tokens (including `GH_TOKEN` or `AMD_LLM_API_KEY` values), keys or passw
 files, scripts, commits (including messages), tests, prompts, briefs, records, reports
 or saved commands; mask retained output. Claude Code saves approved commands verbatim in
 `.claude/settings.local.json` (git-ignored; [it once kept a
-token](accident_story.md#a-token-saved-in-settingslocaljson)). Never save
+token](accident_story.md#token-in-settings)). Never save
 unfiltered environments (`env`, `/proc/<pid>/environ`, `docker inspect`). Replace an
 exposed value with `<masked>` in artifacts you may write; report locations you cannot
 edit and keys to rotate.

@@ -172,8 +172,8 @@ version. Include:
   deviations marked `OFFSPEC`.
 - **Held resources and exclusions**: servers, ports, background shells, other workers'
   GPUs, vendor suites on shared GPUs
-  ([ww43](../../accident_story.md#ww43-a-vendor-suite-wedged-a-box)), core dumps
-  (`ulimit -c 0`, [dump](../../accident_story.md#a-core-dump-filled-a-disk)), environment dumps,
+  ([ww43](../../accident_story.md#ww43-vendor-suite)), core dumps
+  (`ulimit -c 0`, [dump](../../accident_story.md#core-dump)), environment dumps,
   and pushes unless the user requested them.
 - **Runtime identity**: imported source paths/hashes and server-process env by
   allowlist. A profile's `NAME = false` omits its export; it does not unset an inherited
@@ -191,7 +191,7 @@ A laptop delegation's identity (role, host/container/cwd, root, result path, gra
 
 When a reviewing engineer is available (often Codex), have it review experiment or
 risky-change briefs before work starts and record the approved version
-([ww43](../../accident_story.md#ww43-brief-reviews-caught-dead-paths)). Progress notes
+([ww43](../../accident_story.md#ww43-brief-reviews)). Progress notes
 that change no acceptance criterion need no review round.
 
 ## Engineers: your team
@@ -214,16 +214,16 @@ Engineers develop or review for you on the console ([engineer skill](../engineer
   its command (no login shell) and records the command in `launch.log`. It first checks
   that the tmux server's `AMD_LLM_API_KEY` equals yours, printing lengths only: a new
   window inherits the server's environment, which can be stale
-  ([ww52](../../accident_story.md#ww52-yer-004-a-stale-key-in-tmux)). Never put key values
+  ([ww52](../../accident_story.md#yer-stale-key)). Never put key values
   on a command line. Watch with `tmux switch-client -t <session>`; open a team's workers
   there with `akao open --session`. Retire the team with `kill-session` after collecting
   its files and stopping its servers.
 - **Launch: check, don't over-specify.** Use the default model unless the user names one
-  ([ww49](../../accident_story.md#ww49-a-pinned-model-name-failed)). Codex engineers
+  ([ww49](../../accident_story.md#ww49-pinned-model)). Codex engineers
   (user, 12-21): `codex --profile gpt62sol -c allow_login_shell=false` only while
   `bring-codex-back/scripts/probe_gateway.sh gpt-6.2-sol` (run 4×) names one deployment;
   otherwise `--profile gpt61sol`
-  ([ww52](../../accident_story.md#ww52-yer-010-codex-62-sessions-died)). `-m` alone keeps
+  ([ww52](../../accident_story.md#yer-codex-62)). `-m` alone keeps
   the 6.1 URL. Grant writable directories up front, the team dir plus the engineer's
   worktrees, so no write waits on an approval prompt (ww50).
 - **The opening message** names `$AKAO_REPO_ROOT/CLAUDE.md`, the engineer role, the brief
@@ -234,7 +234,7 @@ Engineers develop or review for you on the console ([engineer skill](../engineer
   <team dir> <engineer>` reruns its logged command in its window and resends that file.
   Your own pane is `$TMUX_PANE`; never derive it from a target-less `tmux display -p`,
   which answers with the pane the user is viewing
-  ([ww52](../../accident_story.md#ww52-pr_renewer-010-pings-to-another-pane)).
+  ([ww52](../../accident_story.md#pr-renewer-pane)).
 - **Brief**: the user's goal in their words; what to read first; one owner per
   assignment and its write scope; worktrees; review pairs (prefer the other model
   family); grants (GPUs or a helper script, pushes) or their absence; the clock;
@@ -249,15 +249,15 @@ Engineers develop or review for you on the console ([engineer skill](../engineer
 ### Running a team for days
 
 A team run on ticks for days breaks at its seams: approvals, messages, wording and
-schedules ([modelos_research](../../accident_story.md#modelos_research-a-multi-day-team)).
+schedules ([modelos_research](../../accident_story.md#modelos-context)).
 
 - **Machine-read files are written by a validating helper.** Append approvals, GO lists
   and pins that a harness parses only through a team script that checks each line with
   the consumer's own parser and refuses empty digests and free-text ids. Never
-  hand-append.
+  hand-append ([why](../../accident_story.md#modelos-approvals)).
 - **Read the inbox with `team.sh inbox <team dir>` every tick**; acknowledge handled
   messages with `team.sh ack <team dir> <n>...`. `inbox` stores the read position from
-  the lines it showed. Pings no longer wake you: between ticks, also watch
+  the lines it showed ([why](../../accident_story.md#modelos-inbox)). Pings no longer wake you: between ticks, also watch
   `inbox/pings.log` (for example a `tail -F` monitor) so a stability ping is read at once.
 - **Grant recurring permissions once, in writing**, on the board with scope and date
   (removing one's own stale files by literal path, rerunning an unchanged rehearsal),
@@ -279,17 +279,17 @@ schedules ([modelos_research](../../accident_story.md#modelos_research-a-multi-d
 
 - **Choose the box first; compare within it.** Hold box, device, image, trees, env, model
   and workload constant. Other-box results are context, not baselines
-  ([ww43](../../accident_story.md#ww43-box-to-box-spread)).
+  ([ww43](../../accident_story.md#ww43-box-spread)).
 - **Ask which arms and profiles will be filed or shipped before starting**
-  ([ww43](../../accident_story.md#ww43-a-study-restarted-twice)).
+  ([ww43](../../accident_story.md#ww43-restarts)).
 - Match the design to the allocation. With spare whole devices: one container per arm,
   one arm per device, a Latin square and a drift control
-  ([drift](../../accident_story.md#drift-within-a-box)). On
+  ([drift](../../accident_story.md#drift)). On
   one device: adjacent A/B/A brackets; a small effect must exceed A-to-A drift. Report
   regressions, including TTFT and other points, beside gains.
 
 Kits, gates and claims. These rules bind engineers and workers too; their skills link
-here ([modelos_research](../../accident_story.md#modelos_research-a-multi-day-team)):
+here ([modelos_research](../../accident_story.md#modelos-context)):
 
 - **Pre-register gates on declared invariants.** Write the pass/fail rule before the
   run, from the property claimed (equal bytes, no lost lines), not by copying the control
@@ -299,14 +299,16 @@ here ([modelos_research](../../accident_story.md#modelos_research-a-multi-day-te
   every report that uses it.
 - **Identify by content.** Pin binaries, models, kernels and scripts by digest; paths,
   names, sonames, handle numbers and version strings only locate them. Check that the
-  bytes that execute are the pinned ones, not a path verified and then reopened.
+  bytes that execute are the pinned ones, not a path verified and then reopened
+  ([why](../../accident_story.md#modelos-unpinned)).
 - **Rehearse on real output from the same build.** Before a GPU window, run the scorer
-  on a real archive from the same producer build, not only on synthetic fixtures.
+  on a real archive from the same producer build, not only on synthetic fixtures
+  ([why](../../accident_story.md#modelos-fixtures)).
 - **Label each claim.** Measured vs speculation. As-run (arms did unequal work, so the
   delta is descriptive) vs qualified. Mechanism A/B (the same work under a locked
   schedule) vs policy A/B (the same request trace, scored end to end). A whole-run A/B
   cannot resolve effects below its run-to-run spread. Profilers inflate what they
-  measure: keep profiled evidence apart from performance evidence.
+  measure ([why](../../accident_story.md#modelos-profiler)): keep profiled evidence apart from performance evidence.
 - **Changed output bytes mean a numerics change.** Gate it on accuracy before it becomes
   a default; equal speed is not enough.
 
@@ -331,11 +333,11 @@ here ([modelos_research](../../accident_story.md#modelos_research-a-multi-day-te
   mode. Include trees, mode, shape, production-configuration involvement, and the run
   needed to implicate or clear the product. Do not bury it in "incidents" or label it a
   probe problem without that analysis
-  ([ww49](../../accident_story.md#ww49-hangs-buried-as-probe-problems)).
+  ([ww49](../../accident_story.md#ww49-stability-reporting)).
 - **Check liveness, not just output files.** Watch each running job's last log-line age
   and whether its worker is active or has a wake-up. After a stall over 10 minutes, ask
   the worker immediately; do not wait for its report. Read windows for text-only
-  results too ([ww49](../../accident_story.md#ww49-missed-liveness-checks)).
+  results too ([ww49](../../accident_story.md#ww49-monitoring-delays)).
 - **Judge usability, then correctness, then performance**, as the
   [worker skill](../worker/SKILL.md) requires. Do not pass on performance numbers while
   usability or correctness remains unresolved.
@@ -382,7 +384,7 @@ do not overwrite the original account.
 ## The ledger
 
 Curated knowledge for every agent and the user: `2026/ledger/` in the journal
-([CLAUDE.md](../../CLAUDE.md#knowledge-the-ledger-and-reading-lists)). The ledger's own
+([CLAUDE.md](../../CLAUDE.md#knowledge-the-ledger-and-reading-lists), [why](../../SPEC.md#roles-and-knowledge)). The ledger's own
 `README.md` is the format; read it before your first edit. The user decided (12-07..09):
 you build reading lists without asking, you promote claims, and the user reviews a daily
 digest; the clone lives at `/root/script-journal` and pushes ledger-only commits to
@@ -431,5 +433,5 @@ and oaka; `akao init` ships committed changes only; do not refresh a measuring w
 - **Saved profiles** arrive as patches too. Profiles saved before 2026-10-10 under
   `/<year>/oaka/profiles`: `akao cp` them into `$AKAO_REPO_ROOT/oaka/profiles/<model>/`
   with any missing `extends` parents, fold layouts into the recipe as `[variant.<v>]`
-  (one file per profile), and commit ([why](../../SPEC.md#open-designs)).
+  (one file per profile), and commit ([backlog](../../DEVELOPMENT.md#backlog)).
 - Push only when the user asks.

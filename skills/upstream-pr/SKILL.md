@@ -17,7 +17,7 @@ Moved from CLAUDE.md, which keeps the platform-free rule and the trigger to read
 this skill. These rules bind every role.
 
 For PRs to upstream projects such as ROCm/aiter and sgl-project/sglang. The
-first three points come from [a maintainer's review](../../accident_story.md#12-07-an-aiter-maintainers-review).
+first three points come from [a maintainer's review](../../accident_story.md#aiter-review).
 
 - **Look before writing a kernel.** Search open PRs, drafts included. If one
   already does the job, contribute to it (for example, shapes or config rows)
@@ -39,7 +39,7 @@ first three points come from [a maintainer's review](../../accident_story.md#12-
   or withdraw a PR only with the user's agreement.
 
 **Review from the project's perspective before filing**, not only our goal
-([why](../../accident_story.md#reviews-that-confirmed-only-our-goal)). Brief reviewers with the diff, not our conclusion,
+([why](../../accident_story.md#own-goal-reviews)). Brief reviewers with the diff, not our conclusion,
 and with the target repo's own review guidance:
 
 - SGLang: `.claude/rules/` (for example `modify-component-must-read`,
