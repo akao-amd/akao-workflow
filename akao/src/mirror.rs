@@ -41,6 +41,7 @@ pub struct Options {
     pub artifact_root: Option<String>,
     pub skip_setup: bool,
     pub keep_infx: bool,
+    pub force: bool,
 }
 
 /// `git -C <dir> <args>`: stdout, or an error with git's message.
@@ -1189,7 +1190,7 @@ pub fn run(state: &State, r: &Runner, opts: &Options) -> Result<()> {
             image: Some(image),
             skip_setup: opts.skip_setup,
             keep_infx: opts.keep_infx,
-            force: false,
+            force: opts.force,
         },
     )?;
 

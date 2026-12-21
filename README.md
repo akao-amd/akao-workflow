@@ -214,6 +214,8 @@ akao mirror m15-21 --conf gptoss,mi355,atom --rev 4699ab81a^ --week ww42   # bri
   `akao_<name>` with a different image.
 - Use the entry name as the container name unless `<name>` is supplied. Shared init
   flags (`--week`, `--artifact-root`, `--skip-setup`, `--keep-infx`, `--dry-run`) apply.
+  Refresh uses init's advisory serving/stack refusal; `--force` bypasses that check.
+  Keep the rule against refreshing during measurement, even with this override.
 - Write the brief under the worker's artifact root at `mirror/<entry>@<sha12>/`:
   `MIRROR.md` records the entry, points, revision and reproduction limits (chat
   templates, client flags, data parallelism, per-point server overrides, setup

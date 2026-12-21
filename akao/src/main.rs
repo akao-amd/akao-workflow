@@ -173,6 +173,9 @@ enum Cmd {
         /// The curve's GitHub Actions run to mirror [default: its latest]
         #[arg(long, value_name = "ID", requires = "dashboard")]
         run: Option<String>,
+        /// Bypass init's advisory serving/stack process check
+        #[arg(long)]
+        force: bool,
         #[command(flatten)]
         flags: InitFlags,
     },
@@ -381,12 +384,17 @@ fn run(cli: Cli) -> Result<()> {
             dashboard,
             date,
             run,
+            force,
             flags,
         } => {
             if nick.is_none()
-                && (flags.week.is_some() || flags.artifact_root.is_some() || flags.skip_setup || flags.keep_infx)
+                && (flags.week.is_some()
+                    || flags.artifact_root.is_some()
+                    || flags.skip_setup
+                    || flags.keep_infx
+                    || force)
             {
-                bail!("--week, --artifact-root, --skip-setup and --keep-infx apply when bringing a worker up: give a <nick>");
+                bail!("--week, --artifact-root, --skip-setup, --keep-infx and --force apply when bringing a worker up: give a <nick>");
             }
             let runner = exec::Runner::new(flags.dry_run)?;
             mirror::run(
@@ -404,6 +412,7 @@ fn run(cli: Cli) -> Result<()> {
                     artifact_root: flags.artifact_root,
                     skip_setup: flags.skip_setup,
                     keep_infx: flags.keep_infx,
+                    force,
                 },
             )
         }

@@ -45,6 +45,7 @@ case "$*" in
         [ -z "$FAKE_DOCKER_DOWN" ] || { echo "error during connect" >&2; exit 1; }
         echo 29.0 ;;
     *"ps -a"*) [ -z "$FAKE_EXISTING" ] || echo akao_m1-fp4-mi355x-atom ;;
+    *"ps -eo args="*) echo "$FAKE_WORKER_PROCESSES" ;;
     *"{{.State.Running}}"*) echo true ;;
     *"{{.State.Status}}"*)
         [ -n "$FAKE_EXISTING" ] || exit 1
@@ -314,6 +315,39 @@ fn mirror_reuses_its_own_container() {
     );
     assert_eq!(code, 1, "{out}");
     assert!(out.contains("akao_m1-fp4-mi355x-atom changed since step 1"), "{out}");
+}
+
+#[test]
+fn mirror_refresh_refusal_has_an_explicit_force_override() {
+    let sb = Sandbox::new("refresh-force");
+    let root = format!("/{}/ww07/m1-fp4-mi355x-atom", chrono_year());
+    let old = existing("rocm/atom:1", &root);
+    let args = ["fakebox", "--conf", "m1,atom", "--rev", &sb.rev, "--dry-run"];
+    let env = [
+        ("FAKE_GFX", "90500"),
+        ("FAKE_EXISTING", old.as_str()),
+        ("FAKE_WORKER_PROCESSES", "python3 -m sglang.launch_server --port 29911"),
+    ];
+    let (code, out) = sb.mirror(&args, &env);
+    assert_ne!(code, 0, "{out}");
+    assert!(out.contains("serving or stack processes"), "{out}");
+    assert!(!out.contains("[3/11] deploy"), "{out}");
+
+    let mut forced = args.to_vec();
+    forced.push("--force");
+    let (code, out) = sb.mirror(&forced, &env);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("[mirror] brief"), "{out}");
+
+    let (code, out) = sb.mirror(
+        &forced,
+        &[("FAKE_GFX", "90500"), ("FAKE_EXISTING", &existing("img:other", &root))],
+    );
+    assert_ne!(code, 0, "{out}");
+    assert!(out.contains("not the requested rocm/atom:1"), "{out}");
+    let (code, out) = sb.mirror(&["--conf", "m1,atom", "--rev", &sb.rev, "--force"], &[]);
+    assert_ne!(code, 0, "{out}");
+    assert!(out.contains("give a <nick>"), "{out}");
 }
 
 #[test]
