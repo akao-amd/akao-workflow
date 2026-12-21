@@ -20,7 +20,7 @@ not switch the served deployment; hand edits need a daemon/TUI reload.
 
 Follow [roles](../../CLAUDE.md#the-roles), [credentials](../../CLAUDE.md#credentials)
 and the intended pane's ownership rules. Recovery grants no control of another
-session. The current default is gpt-6.1-sol; use the selected profile's deployment,
+session. agent.sh's default is gpt-6.1-sol (engineer launches: the controller skill's rule); use the selected profile's deployment,
 not an old availability list.
 
 ## Symptoms → cause

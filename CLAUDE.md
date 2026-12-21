@@ -82,7 +82,8 @@ self-contained file (inline CSS and SVG; no fetched scripts, fonts or images; no
 credentials or private configuration), a few MB at most.
 
 A worker works in its numbered task directory, not the artifact root. Never write into
-another agent's directories, even if visible: write your report in your own task
+another agent's directories, even if visible (except through the controller's akao
+commands and the team-record paths a brief names): write your report in your own task
 directory and let the controller transfer it. Copies preserve source paths by default
 and merge; never delete destination content to mirror a source.
 
@@ -150,11 +151,15 @@ small, unrelated issue, note it in the report and continue the task.
 
 ## Upstream PRs (every role)
 
-Before preparing, reviewing, filing or replying on a PR to an upstream project
+Before writing a kernel or test meant for, or preparing, reviewing, filing, replying on,
+drafting or closing a PR to an upstream project
 (such as ROCm/aiter or sgl-project/sglang), read
 [the upstream-PR skill](skills/upstream-pr/SKILL.md): existing PRs and kernels first,
 test admission, draft status, project-perspective review and sampled validation.
-This rule always applies:
+These rules always apply:
+
+- **Close or withdraw a PR only with the user's agreement**; say in the body why a PR
+  is a draft.
 
 - **Public text is platform-free** (user rule). Bodies, commit messages, code
   comments and replies give relative results and the arch (for example
@@ -185,7 +190,7 @@ credentials are missing, ask; do not search the disk for them.
 
 The user's laptop (personal Windows Cursor) delegates headless work here, and its
 helper services callbacks through `utils/local_agent.py`. Read the full contract in
-[README](README.md#local-cursor-and-remote-agents) before posting a callback. For every role:
+[README](README.md#local-cursor-and-remote-agents) before sourcing its `auth.env`, posting, or retrying a callback. For every role:
 
 - Headless SSH/Docker print-mode work is addressed by **host + container + cwd**; never
   substitute another container or directory on the same host. The request carries the
@@ -198,7 +203,10 @@ helper services callbacks through `utils/local_agent.py`. Read the full contract
   not resume it, and `--continue` selects the latest conversation.
 - If the laptop chat that must act as the helper awaits your turn, post with
   `--no-wait`, return the job ID and end the turn; waiting deadlocks. Only a terminal
-  `ok` is success.
+  `ok` is success. After an interrupted or timed-out mutating ask, inspect the saved job;
+  never blindly repost it.
+- Source `auth.env` without echo or tracing; `SRA_TOKEN_FILE` points to the token-only
+  `token`, never `auth.env`. Use only the supplied endpoint; if it is missing, say so.
 
 ## Hand-off between agents
 

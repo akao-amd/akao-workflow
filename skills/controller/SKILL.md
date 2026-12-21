@@ -24,7 +24,9 @@ console problems. Scripts named here are in this skill's `scripts/`.
 `akao config ls` prints your root ([resolution](../../CLAUDE.md#where-you-are)). A name
 given in conversation is not an environment variable: confirm it with
 `AKAO_CONTROLLER=<name> akao config ls` and pass it to akao yourself. Unnamed controllers
-share a root; `akao record` keeps their numbers distinct.
+share a root; `akao record` keeps their numbers distinct. For other numbered entries (team
+dirs, summaries), take the number from a fresh `ls` just before creating it and recheck.
+Create a record before its `NNN_<desc>/` inputs dir: `akao record` counts directories too.
 
 Before running mutating akao or remote-box commands, record them with `akao record`, which
 writes the next `<root>/NNN_<desc>.sh` under a lock, with your one-line why (and who asked) as
@@ -34,7 +36,7 @@ keeps all output in `NNN_<desc>.log` beside it. This covers akao's `init`, `mirr
 commands on a box:
 
 ```bash
-akao record init_dsv4_exp --why "a DSV4 worker on n10-17 for the fp4 indexer task (user, 10-09)" \
+AKAO_CONTROLLER=<name> akao record init_dsv4_exp --why "a DSV4 worker on n10-17 for the fp4 indexer task (user, 10-09)" \
   --run -- akao init n10-17 dsv4_exp --image rocm/sgl-dev:v0.5.21-rocm10-mi35x-20261012
 ```
 
@@ -87,7 +89,7 @@ there.
    user (`--hide-containers` only with the owners' agreement through the user).
 2. In the next record, `ssh <nick> 'sudo bash -s -- --yes' < ...` with `tee` to a log.
 3. `akao host add <nick> --home <dir> --model /mnt/raid/models`, then init normally.
-   Never download weights without asking the user.
+   Store models in `/mnt/raid/models`; never download weights without asking the user.
 
 ## The worker's agent
 
@@ -261,7 +263,8 @@ schedules. Each rule below cost GPU time once (modelos_research, 12-17..19).
 - **Read the inbox with `team.sh inbox <team dir>` every tick**; acknowledge handled
   messages with `team.sh ack <team dir> <n>...`. `inbox` stores the read position from
   the lines it showed (a position taken when writing notes once skipped two messages
-  and lost a 45-minute GPU window).
+  and lost a 45-minute GPU window). Pings no longer wake you: between ticks, also watch
+  `inbox/pings.log` (for example a `tail -F` monitor) so a stability ping is read at once.
 - **Grant recurring permissions once, in writing**, on the board with scope and date
   (removing one's own stale files by literal path, rerunning an unchanged rehearsal),
   so that engineers stop waiting for them.

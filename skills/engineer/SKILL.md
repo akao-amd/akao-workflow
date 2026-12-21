@@ -84,7 +84,7 @@ An approval covers one sha. A new commit needs a new review.
   command (usually `<team>/bin/ping.sh <you> "<msg>"`).
 - If the brief names a tmux target instead, send with the controller skill's
   `scripts/tsend.sh <target> "<you>: <msg>"`, which reads the pane first. Never type
-  into your own pane or any target the brief does not name.
+  into a pending approval prompt, your own pane or any target the brief does not name.
 - Questions go in `<team>/questions/Q_<n>_<you>.md` plus a ping. If blocked, decide
   within scope, record the assumption, and continue with what you can.
 
