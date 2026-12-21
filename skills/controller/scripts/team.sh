@@ -10,6 +10,12 @@
 #       First check that the tmux server's AMD_LLM_API_KEY equals this shell's: a new window
 #       inherits the server's environment, which can be stale. Values are never printed;
 #       only lengths. The command is appended to <team dir>/launch.log.
+#   team.sh respawn <team dir> <engineer> [--force-key] [--no-open]
+#       After an agent exits or crashes (Claude or Codex alike), rerun its last command from
+#       launch.log in its window (same session and directory, a fresh conversation; the key
+#       is checked as for launch), then send brief/open_<engineer>.txt with tsend.sh once the
+#       pane shows an input row (up to RESPAWN_WAIT s, default 90). Refuses while the
+#       window's shell still has a child process: never two agents on one engineer.
 #   team.sh ping   <team dir> <you> <message>...
 #       Append one numbered line to inbox/pings.log. Content goes in files; the line names them.
 #   team.sh inbox  <team dir>
@@ -28,7 +34,7 @@ RESERVED=" brief requests results reviews questions inbox bin BRIEF.md BOARD.md 
 PLACEHOLDERS=" your-api-key-here "
 
 die() { echo "team.sh: $*" >&2; exit 1; }
-usage() { sed -n '2,20p' "$SELF" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,26p' "$SELF" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 now() { TZ=${TEAM_TZ:-Asia/Shanghai} date '+%m-%d %H:%M %Z'; }
 
 team_dir() {
@@ -247,11 +253,83 @@ cmd_launch() {
     echo "launched: $rec"
 }
 
+# The last launch.log entry for <engineer>: prints session, dir and cmd, one per line.
+last_launch() {
+    local t=$1 eng=$2 line found=""
+    while IFS= read -r line; do
+        [[ $line =~ \ ${eng//./\\.}(\ respawn)?\ session=([^ ]+)\ dir=(.*)\ cmd=(.+)$ ]] || continue
+        found=$(printf '%s\n%s\n%s' "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" "${BASH_REMATCH[4]}")
+    done <"$t/launch.log"
+    [ -n "$found" ] || return 1
+    printf '%s\n' "$found"
+}
+
+READY='^[[:space:]]*(│[[:space:]]*)?(>|›|❯)([[:space:]]|$)'
+
+cmd_respawn() {
+    [ $# -ge 2 ] || usage
+    local t eng=$2 force=0 open=1
+    t=$(team_dir "$1"); shift 2
+    while [ $# -gt 0 ]; do
+        case $1 in
+            --force-key) force=1; shift ;;
+            --no-open) open=0; shift ;;
+            *) die "unknown option '$1'" ;;
+        esac
+    done
+    check_name "$eng"
+    [ -d "$t/$eng" ] || die "'$eng' is not an engineer of $t"
+    [ -f "$t/launch.log" ] || die "no $t/launch.log: launch $eng with team.sh launch first"
+    local rec session dir cmd
+    rec=$(last_launch "$t" "$eng") || die "launch.log has no command for $eng"
+    { read -r session; read -r dir; read -r cmd; } <<<"$rec"
+    [ -d "$dir" ] || die "workdir $dir is gone"
+    check_key "$session" || [ "$force" = 1 ] || exit 1
+
+    local target="=$session:=$eng" full="$cmd; exec bash" state
+    if tmux has-session -t "=$session" 2>/dev/null &&
+        tmux list-windows -t "=$session" -F '#{window_name}' | grep -qxF -- "$eng"; then
+        # The window runs "<cmd>; exec bash": while the agent (or a wrapper) runs, the pane's
+        # shell has a child; after it exits, the pane is the idle bash, or dead.
+        local dead pid kids
+        read -r dead pid < <(tmux list-panes -t "$target" -F '#{pane_dead} #{pane_pid}' | head -n 1)
+        if [ "$dead" != 1 ]; then
+            kids=$(ps -o comm= --ppid "$pid" 2>/dev/null | paste -sd, -) || true
+            [ -z "$kids" ] ||
+                die "window $eng in $session still runs '$kids'; read it, and stop that agent first if it is stuck"
+        fi
+        tmux respawn-window -k -t "$target" -c "$dir" "$full"
+    elif tmux has-session -t "=$session" 2>/dev/null; then
+        tmux new-window -d -t "=$session:" -n "$eng" -c "$dir" "$full"
+    else
+        tmux new-session -d -s "$session" -n "$eng" -c "$dir" "$full"
+    fi
+    rec="$(now) $eng respawn session=$session dir=$dir cmd=$cmd"
+    echo "$rec" >>"$t/launch.log"
+    echo "respawned: $rec"
+
+    local msg="$t/brief/open_$eng.txt"
+    if [ "$open" = 0 ]; then return 0; fi
+    if [ ! -f "$msg" ]; then
+        echo "no $msg: send the opening message yourself (tsend.sh '$target' -f <file>)"
+        return 0
+    fi
+    local waited=0 limit=${RESPAWN_WAIT:-90}
+    until tmux capture-pane -p -t "$target" 2>/dev/null | grep -Eq "$READY"; do
+        [ "$waited" -lt "$limit" ] ||
+            die "no input row in $eng after ${limit}s; read the pane, then: tsend.sh '$target' -f $msg"
+        sleep 1; waited=$((waited + 1))
+    done
+    bash "$HERE/tsend.sh" "$target" -f "$msg" ||
+        die "the opening message was not confirmed sent (tsend.sh exit $?); read the pane"
+}
+
 [ $# -ge 1 ] || usage
 sub=$1; shift
 case $sub in
     init) cmd_init "$@" ;;
     launch) cmd_launch "$@" ;;
+    respawn) cmd_respawn "$@" ;;
     ping) cmd_ping "$@" ;;
     inbox) cmd_inbox "$@" ;;
     ack) cmd_ack "$@" ;;

@@ -236,9 +236,11 @@ Engineers develop or review for you on the console ([engineer skill](../engineer
   Grant writable directories up front, the team dir plus the engineer's worktrees, so no
   write waits on an approval prompt (ww50).
 - **The opening message** names `$AKAO_REPO_ROOT/CLAUDE.md`, the engineer role, the
-  brief path and the ping command (`<team dir>/bin/ping.sh <engineer> "<msg>"`). An ACK
-  naming the brief version, model and working directory should follow; without one,
-  look at the window, then relaunch. Your own pane is `$TMUX_PANE`; never derive it from
+  brief path and the ping command (`<team dir>/bin/ping.sh <engineer> "<msg>"`); keep it in
+  `brief/open_<engineer>.txt` and send it with `tsend.sh -f`. An ACK naming the brief
+  version, model and working directory should follow; without one, look at the window.
+  After any agent exits or crashes, Claude or Codex alike, `team.sh respawn <team dir>
+  <engineer>` reruns its logged command in its window and resends that file. Your own pane is `$TMUX_PANE`; never derive it from
   a target-less `tmux display -p`, which answers with the pane the user is viewing (ww52
   pr_renewer 010: an hour of team pings went to another controller).
 - **Brief**: the user's goal in their words; what to read first; one owner per

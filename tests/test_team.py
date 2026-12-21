@@ -12,6 +12,9 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 TEAM = ROOT / "skills/controller/scripts/team.sh"
 KEY = "sk-test-0123456789abcdef"
+CLAUDE_IDLE = "╭────╮\n│ >  │\n╰────╯\n  ? for shortcuts\n"
+CODEX_IDLE = "› Ask Codex to do anything\n"
+TRUST = "Is this a project you created or one you trust?\n  1. Yes, I trust this folder\n❯ 2. No, exit\n"
 
 
 class TeamTests(unittest.TestCase):
@@ -30,7 +33,14 @@ class TeamTests(unittest.TestCase):
             "PATH": f"{bin_dir}:{os.environ['PATH']}", "HOME": str(self.tmp),
             "FAKE_TMUX_STATE": str(self.state), "FAKE_TMUX_LOG": str(self.log),
             "AMD_LLM_API_KEY": KEY, "TEAM_TZ": "UTC",
+            "RESPAWN_WAIT": "0", "TSEND_PAUSE": "0", "TSEND_WAIT": "0",
+            # A pane's process: this test runner, whose child (team.sh) runs during each call.
+            "FAKE_TMUX_PANE_PID": str(os.getpid()),
         }
+        # A process without children: the pane's idle shell after the agent exited.
+        self.idle = subprocess.Popen(["sleep", "300"])
+        self.addCleanup(self.idle.wait)
+        self.addCleanup(self.idle.kill)
         self.team = self.tmp / "ctl" / "007_alpha"
         self.team.parent.mkdir()
         self.work = self.tmp / "work"
@@ -249,6 +259,118 @@ class TeamTests(unittest.TestCase):
         self.run_team("launch", self.team, "opus", self.tmp / "nowhere", "--", "codex", ok=False)
         self.run_team("launch", self.team, "opus", self.work, ok=False)  # no command
         self.assertEqual(self.tmux_calls("new-session"), [])
+
+    # respawn
+
+    def tmux_state(self):
+        return json.loads(self.state.read_text())
+
+    def crash(self, eng="opus", screens=(CLAUDE_IDLE,), session="ctl-alpha"):
+        """The agent exited: its window runs the trailing `exec bash`; the pane shows screens."""
+        st = self.tmux_state()
+        st["sessions"][session]["panes"][eng] = f"0 {self.idle.pid}"
+        st.setdefault("captures", {})[f"={session}:={eng}"] = list(screens)
+        self.state.write_text(json.dumps(st))
+
+    def test_respawn_reruns_the_last_command_and_resends_the_opening_message_for_any_agent(self):
+        agents = {"opus": (["claude", "--model", "claude-opus-5.5", "--add-dir", "/x y"], CLAUDE_IDLE),
+                  "codex": (["codex", "--profile", "gpt61sol", "-c", "allow_login_shell=false"],
+                            CODEX_IDLE)}
+        self.init()
+        for eng, (cmd, idle) in agents.items():
+            self.run_team("launch", self.team, eng, self.work, "--", *cmd)
+            (self.team / f"brief/open_{eng}.txt").write_text(f"You are the engineer {eng}.")
+        for eng, (cmd, idle) in agents.items():
+            self.crash(eng, screens=(idle,))
+            p = self.run_team("respawn", self.team, eng)
+            self.assert_no_key(p)
+            call = self.tmux_calls("respawn-window")[-1]
+            self.assertEqual(call[call.index("-t") + 1], f"=ctl-alpha:={eng}")
+            self.assertIn("-k", call)
+            self.assertEqual(call[call.index("-c") + 1], str(self.work))
+            self.assertEqual(call[-1], subprocess.run(
+                ["bash", "-c", 'printf "%q " "$@"', "_", *cmd], capture_output=True,
+                text=True).stdout.rstrip() + "; exec bash")
+            typed = [c for c in self.tmux_calls("send-keys") if "-l" in c]
+            self.assertEqual(typed[-1][-1], f"You are the engineer {eng}.")
+            self.assertEqual(typed[-1][typed[-1].index("-t") + 1], f"=ctl-alpha:={eng}")
+            self.assertRegex((self.team / "launch.log").read_text().splitlines()[-1],
+                             rf" {eng} respawn session=ctl-alpha dir=")
+        # A second crash reruns the same command again, from the respawn's own line.
+        self.crash("opus")
+        self.run_team("respawn", self.team, "opus", "--no-open")
+        self.assertEqual(self.tmux_calls("respawn-window")[-1][-1].split()[0], "claude")
+        self.assertEqual(len(self.tmux_calls("new-window")), 1)  # codex's launch only
+
+    def test_respawn_refuses_while_the_agent_still_runs(self):
+        self.init()
+        self.launch()  # the pane's shell has a child
+        p = self.run_team("respawn", self.team, "opus", ok=False)
+        self.assertRegex(p.stderr, r"still runs '[^']*bash")
+        self.assertEqual(self.tmux_calls("respawn-window"), [])
+        self.assertNotIn("respawn", (self.team / "launch.log").read_text())
+
+    def test_respawn_recreates_a_closed_window_or_session(self):
+        self.init()
+        self.launch()
+        st = self.tmux_state()
+        st["sessions"]["ctl-alpha"]["windows"] = ["codex"]
+        self.state.write_text(json.dumps(st))
+        self.run_team("respawn", self.team, "opus", "--no-open")
+        (win,) = self.tmux_calls("new-window")
+        self.assertEqual(win[win.index("-n") + 1], "opus")
+        self.assertEqual(win[win.index("-t") + 1], "=ctl-alpha:")
+        self.set_tmux(global_env={"AMD_LLM_API_KEY": KEY})  # session killed
+        self.run_team("respawn", self.team, "opus", "--no-open")
+        new = self.tmux_calls("new-session")[-1]
+        self.assertEqual(new[new.index("-s") + 1], "ctl-alpha")
+        self.assertEqual(self.tmux_calls("respawn-window"), [])
+
+    def test_respawn_takes_this_engineers_latest_entry(self):
+        self.init("opus", "xopus")
+        (self.team / "launch.log").write_text(
+            f"12-21 10:00 UTC opus session=ctl-alpha dir={self.work} cmd=old\n"
+            f"12-21 10:01 UTC xopus session=ctl-alpha dir={self.work} cmd=other\n"
+            f"12-21 10:02 UTC opus session=ctl-alpha dir={self.work} cmd=new --flag\n"
+            f"12-21 10:03 UTC xopus session=ctl-alpha dir={self.work} cmd=other2\n")
+        self.set_tmux(global_env={"AMD_LLM_API_KEY": KEY},
+                      sessions={"ctl-alpha": {"env": {}, "windows": ["opus", "xopus"],
+                                              "panes": {"opus": "1 0"}}})  # dead pane
+        self.run_team("respawn", self.team, "opus", "--no-open")
+        self.assertEqual(self.tmux_calls("respawn-window")[-1][-1], "new --flag; exec bash")
+
+    def test_respawn_refusals_happen_before_any_window_change(self):
+        self.init("opus", "codex")
+        p = self.run_team("respawn", self.team, "opus", ok=False)  # no launch.log
+        self.assertIn("launch opus with team.sh launch first", p.stderr)
+        self.launch(eng="codex")
+        p = self.run_team("respawn", self.team, "opus", ok=False)
+        self.assertIn("no command for opus", p.stderr)
+        self.run_team("respawn", self.team, "mallory", ok=False)
+        self.launch()
+        self.crash()
+        self.set_tmux(global_env={"AMD_LLM_API_KEY": "stale"},
+                      sessions=self.tmux_state()["sessions"])
+        p = self.run_team("respawn", self.team, "opus", ok=False)
+        self.assertIn("differs from this shell's", p.stderr)
+        self.assert_no_key(p)
+        self.assertEqual(self.tmux_calls("respawn-window"), [])
+
+    def test_respawn_reports_an_opening_message_it_could_not_send(self):
+        self.init()
+        self.launch()
+        self.crash(screens=(TRUST,))
+        p = self.run_team("respawn", self.team, "opus")  # no open_opus.txt: nothing to send
+        self.assertIn("send the opening message yourself", p.stdout)
+        (self.team / "brief/open_opus.txt").write_text("hello")
+        self.crash(screens=(TRUST,))  # a dialog: tsend.sh refuses, sending nothing
+        p = self.run_team("respawn", self.team, "opus", ok=False)
+        self.assertIn("not confirmed sent", p.stderr)
+        self.crash(screens=("starting...\n",))  # no input row within RESPAWN_WAIT
+        p = self.run_team("respawn", self.team, "opus", ok=False)
+        self.assertIn("no input row in opus", p.stderr)
+        self.assertEqual([c for c in self.tmux_calls("send-keys") if "-l" in c], [])
+        self.assertEqual(len(self.tmux_calls("respawn-window")), 3)
 
 
 if __name__ == "__main__":

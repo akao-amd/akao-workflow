@@ -2,10 +2,11 @@
 
 Installed as `tmux` on PATH. State is JSON in $FAKE_TMUX_STATE:
   {"running": bool, "global": {NAME: value or null for removed},
-   "sessions": {name: {"env": {}, "windows": []}},
+   "sessions": {name: {"env": {}, "windows": [], "panes": {window: "<dead> <command>"}}},
    "captures": {target: [screen, screen, ...]}}
 capture-pane pops the target's next screen (the last one repeats). Every call's argv is
-appended as one JSON line to $FAKE_TMUX_LOG.
+appended as one JSON line to $FAKE_TMUX_LOG. Panes are "<dead> <pid>": a new or respawned
+window's pid is $FAKE_TMUX_PANE_PID (a test points it at a process with or without children).
 """
 import json
 import os
@@ -29,6 +30,13 @@ def main(argv):
     def session(target):
         name = target.lstrip("=").split(":")[0]
         return name, st["sessions"].get(name)
+
+    def window(target):
+        name, s = session(target)
+        return s, target.split(":", 1)[1].lstrip("=") if ":" in target else None
+
+    def run(s, win, command):
+        s.setdefault("panes", {})[win] = "0 " + os.environ.get("FAKE_TMUX_PANE_PID", "1")
 
     cmd = argv[0] if argv else ""
     if cmd != "capture-pane" and cmd != "send-keys" and not st.get("running"):
@@ -61,13 +69,28 @@ def main(argv):
             return 1
         print("\n".join(s["windows"]))
     elif cmd == "new-session":
-        st["sessions"][opt("-s")] = {"env": {}, "windows": [opt("-n")]}
+        st["sessions"][opt("-s")] = s = {"env": {}, "windows": [opt("-n")]}
+        run(s, opt("-n"), argv[-1])
         save()
     elif cmd == "new-window":
         _, s = session(opt("-t"))
         if s is None:
             return 1
         s["windows"].append(opt("-n"))
+        run(s, opt("-n"), argv[-1])
+        save()
+    elif cmd == "list-panes":
+        s, win = window(opt("-t"))
+        if s is None or win not in s["windows"]:
+            print(f"can't find window: {opt('-t')}", file=sys.stderr)
+            return 1
+        print(s.get("panes", {}).get(win, "1 0"))
+    elif cmd == "respawn-window":
+        s, win = window(opt("-t"))
+        if s is None or win not in s["windows"]:
+            print(f"can't find window: {opt('-t')}", file=sys.stderr)
+            return 1
+        run(s, win, argv[-1])
         save()
     elif cmd == "capture-pane":
         screens = st.get("captures", {}).get(opt("-t"))
