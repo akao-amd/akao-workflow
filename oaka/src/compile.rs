@@ -342,9 +342,9 @@ pub fn compile(c: &Checked) -> Result<Compiled> {
                 min_score,
                 num_examples,
                 ..
-            } => env.get_template("gsm8k.sh")?.render(
-                context! { thinking, min_score => format!("{min_score:.2}"), num_examples, ..common },
-            )?,
+            } => env
+                .get_template("gsm8k.sh")?
+                .render(context! { thinking, min_score => format!("{min_score:.2}"), num_examples, ..common })?,
             ClientSpec::FixedSeq {
                 isl_osl,
                 conc,

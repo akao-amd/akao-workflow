@@ -491,7 +491,9 @@ pub fn check_plan(dir: &Path, plan: Plan, lib: &Library, machine: &Machine) -> R
         }
         match c {
             ClientSpec::Gsm8k {
-                min_score, num_examples, ..
+                min_score,
+                num_examples,
+                ..
             } => {
                 if !(0.0..=1.0).contains(min_score) {
                     bail!("{at}: min_score must be within 0..1");
