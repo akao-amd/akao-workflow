@@ -13,23 +13,15 @@ compatibility:
 # bring-codex-back
 
 This installation uses the AMD LLM Gateway (Azure OpenAI), not OpenAI's backend.
-Shell failures can come from three separate choices (ww42, 2026-10-10):
+Shell failures can come from the offered catalog tools, the deployment selected
+by the provider URL, or config/catalog state loaded by the app-server daemon.
+**Match model to the provider URL's final path segment.** The name alone does
+not switch the served deployment; hand edits need a daemon/TUI reload.
 
-1. **Offered tools**: Codex looks up `model` from `~/.codex/config.toml` in
-   `~/.codex/model_catalog.json` (`model_catalog_json = ...`).
-2. **Served model**: the provider's `base_url` selects the deployment.
-   `https://llm-api.amd.com/openai/<deployment>` serves `<deployment>` regardless of
-   the `model` setting.
-3. **Loaded configuration**: the TUI uses a background **app-server daemon**, which
-   reads config and catalog only at startup.
-
-**Match `model` to the final path segment of its provider's `base_url`.**
-This aligns the stock catalog's tools with the served model. Also check provider
-syntax, deployment-specific tool support, and whether the daemon loaded your edits.
-
-Follow the repo's [role](../../CLAUDE.md#the-roles) and
-[credential](../../CLAUDE.md#credentials) rules. Troubleshooting does not change your
-assigned role or grant control of a user-owned tmux window.
+Follow [roles](../../CLAUDE.md#the-roles), [credentials](../../CLAUDE.md#credentials)
+and the intended pane's ownership rules. Recovery grants no control of another
+session. The current default is gpt-6.1-sol; use the selected profile's deployment,
+not an old availability list.
 
 ## Symptoms → cause
 
@@ -66,9 +58,8 @@ bash ${AKAO_REPO_ROOT:-/root/akao-workflow}/skills/bring-codex-back/scripts/prob
 
 `200` means usable; `400 ... not found`, absent; `426`, retiring with a date in the
 message. Probe current availability rather than relying on historical results.
-On 2026-10-10, gpt-6.1-sol, gpt-6-sol, gpt-6-luna, gpt-6-astra, gpt-5.6-sol, gpt-5.5,
-gpt-5.x-codex and gpt-5 served; o3 and gpt-5.2 were retiring (o3: 2026-10-15).
-`https://llm-api.amd.com/openai/models` also lists models, including non-Responses ones.
+The models endpoint may also list non-Responses deployments. Availability must
+come from the probe, not a historical list.
 
 For manual inspection, read `~/.codex/sessions/YYYY/MM/DD/rollout-*-<thread>.jsonl`.
 `turn_context` carries `model`, `sandbox_policy` and `approval_policy`.
@@ -87,7 +78,7 @@ cp -p ~/.codex/model_catalog.json ~/.codex/model_catalog.json.bak-$(date +%Y%m%d
 
 **a. Match model and deployment.** Define one provider per deployment. Select it with
 top-level `model` / `model_provider`. Example in `~/.codex/config.toml`, using the
-GPT-6.1-Sol default established on 2026-10-10:
+current GPT-6.1-Sol default:
 
 ```toml
 model = "gpt-6.1-sol"
@@ -114,10 +105,8 @@ model_provider = "gpt61sol_gateway"
 legacy entries. Any `wire_api = "chat"` prevents the whole config from loading;
 use `"responses"`.
 
-The setup scripts write this configuration: `$AKAO_REPO_ROOT/utils/agent.sh` and
-`setup-codex-cli.sh` in [akao-amd/codex](https://github.com/akao-amd/codex)
-(checkout `/2026/nocopy/codex`). Both were updated 2026-10-10 and tested with `-p`
-profiles default, `gpt5` and `o3`.
+`utils/agent.sh` writes these providers and per-profile files. Its
+`--codex-only` update refreshes Codex/catalog without rewriting configs or launchers.
 
 Test a new pair before saving it, using `codex exec` with `-c` overrides (2c):
 `-m gpt-6.1-sol -c model_provider=gpt61sol_gateway -c 'model_providers.gpt61sol_gateway={ name="...", base_url="...", wire_api="responses", query_params={ api-version="2025-04-01-preview" }, env_http_headers={ "Ocp-Apim-Subscription-Key"="AMD_LLM_API_KEY" } }'`.
@@ -149,7 +138,7 @@ sleep 45; cat /tmp/codex_test.log
 
 - Keep `</dev/null`; otherwise Codex waits at "Reading additional input from stdin...".
 - Log to a file, not `| tail`, which hides output until Codex exits.
-- Verify `exec /bin/bash -lc ls ... succeeded` and the actual listing.
+- Verify a successful shell tool call and the actual listing, not an empty success marker.
 
 **d. Restart the daemon** to load the edits. All Codex TUIs on the box share it and
 will disconnect. Check that none is mid-turn; ask the user before affecting a
@@ -166,29 +155,17 @@ and execs `/root/node_modules/.bin/codex`.
 
 ## 3. Verify in the TUI over tmux
 
-For a **worker window**, follow the controller skill's
-[window-ownership rules](../controller/SKILL.md#the-workers-agent), including its
-writing announcements and two standing prompt exceptions. For the **user's own
-Codex pane**, act within their requested recovery scope; the worker prompt
-exceptions do not transfer to it.
-The pane below is an example; use the intended session's pane.
-
-```bash
-tmux list-panes -a -F '#{session_name}:#{window_index}.#{pane_index} #{pane_pid} #{pane_current_command}'
-pgrep -P <pane_pid> -a                          # is codex running in that pane?
-tmux send-keys -t :3.0 -l "Run ls and cat rustfmt.toml, then show me the exact output."
-sleep 1; tmux send-keys -t :3.0 C-m             # submit separately, as in the controller procedure
-sleep 40; tmux capture-pane -p -t :3.0 -S -100 | grep -v '^\s*$' | tail -40
-```
-
-Then inspect the session's recent tool calls with `diagnose.py`.
-Expect `exec_command {"cmd":"ls"}` and no `true` loop.
+For a worker window, use the controller's [window rules](../controller/SKILL.md#the-workers-agent),
+including writing announcements and the two standing prompt exceptions. For the
+user's own pane, stay within the requested recovery; those exceptions do not transfer.
+Inspect the target pane/process first, send a shell/listing request literally,
+submit separately with C-m, then capture its response. Use the brief's tmux-send
+helper where available; verify real output and inspect recent tool calls with diagnose.py.
 
 ## Pitfalls met while doing this
 
-- **Separate text and submission.** A fast combined `send-keys` becomes a paste with
-  Enter inside it. Send text with `-l`, then `C-m` in a separate call; plain `Enter`
-  did not submit in the Codex sessions documented by the controller procedure.
+- **Separate text and submission.** Use literal text then C-m in another call;
+  verify delivery with a capture. A combined send can paste the Enter itself.
 - **Test setup without changing `~/.codex`.** Run its config step with
   `HOME=<scratch>` and then `HOME=<scratch> CODEX_HOME=<scratch>/.codex codex exec ...`
   (`exec` bypasses the daemon). Test profiles sequentially; parallel runs on a fresh
@@ -198,8 +175,6 @@ Expect `exec_command {"cmd":"ls"}` and no `true` loop.
 - **Distinguish binaries.** `/root/.local/bin/codex` wraps
   `/root/node_modules/.bin/codex`. The daemon has a separate, possibly newer copy in
   `~/.codex/packages/app-server-daemon/releases/<ver>/`.
-- **Reload hand edits.** After catalog or provider changes, restart the daemon (2d),
-  then affected TUIs (2e).
 - **Interrupt loops with Esc** (`tmux send-keys -t <pane> Escape`).
 - **Edit config selectively.** Codex updates `~/.codex/config.toml` itself, including
   `[tui.model_availability_nux]` counters. Do not overwrite it with an old full copy.

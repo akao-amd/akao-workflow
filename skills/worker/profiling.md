@@ -3,7 +3,7 @@
 Read this when a task requests Chrome/Perfetto traces of served prefill or decode
 kernels, not just throughput. Here, *profile* means the SGLang GPU profiler
 (`/start_profile`), not an oaka server recipe. This procedure was agreed with the user
-and first used in ww42 (`1014_prof_mi355`: 3029 rationale, 3030–3032 runs).
+(ww42).
 
 ## Capture the measured burst, not warm-up
 
@@ -30,7 +30,9 @@ flags fixed-seq numbers taken from a profiled server.
 Do not write a separate driver. If the task needs an unsupported window, step count
 or mixed capture, stop and describe the oaka change needed. Exit 3 means a point is
 still incomplete after three passes. Exit 1 at the probe means the SGLang revision's
-profiler rules changed; no trace was taken.
+profiler rules changed; no trace was taken. For hang investigations, the explicit
+[skip-warm exception](../../oaka/README.md#gpu-traces) preserves capture policy,
+marks results OFFSPEC and supplies no throughput measurement.
 
 ## Standard capture
 

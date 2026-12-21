@@ -20,8 +20,12 @@ cargo fmt && cargo clippy --all-targets -- -D warnings && cargo test
 For the standalone Python 3.10+ callback client, also run:
 
 ```bash
-python3 -B -m unittest discover -s tests -p test_local_agent.py -v
+python3 -B -m unittest discover -s tests -v
 ```
+
+The Python suite also checks tracked Markdown links/anchors, the AGENTS symlink
+and role preload budgets (`test_docs.py`), plus controller team and tmux-send
+scripts against a tmux stand-in (`test_team.py`, `test_tsend.py`).
 
 ### Standalone callback client
 
@@ -158,9 +162,7 @@ pgrep -af sglang.launch_server || echo "no leftovers"
 cd / && rm -rf $S
 ```
 
-Pass criteria: exit 0, one result row and "no leftovers". A historical MI355X
-reference was about 680 output tok/s; the original run date is not recorded here.
-Select an idle GPU with `amd-smi metric --usage` rather than assuming GPU 0 is free.
+Pass criteria: exit 0, one result row and "no leftovers". Select an idle GPU with `amd-smi metric --usage` rather than assuming GPU 0 is free.
 
 ### Stack smoke
 
@@ -179,16 +181,9 @@ Check `sglang ok: ... imports from the tree`, A-B-A A2/A1 near 1.0, and a clean
 `git -C <tree> status --untracked-files=no`. Remove the disposable container
 with `docker rm -f` afterward.
 
-Historical results on MI355X in 2026-ww42:
-- SGLang: first install about 70 s (AOT plus cold cargo), subsequent installs
-  about 8 s, throughput 666–740 output tok/s and A2/A1 about 1.0.
-- AITER (`--stack aiter`, tree at the image's AITER commit): about 30 s to
-  install, 4.5 min for first server startup while kernels JIT-built into the
-  tree, and about 657 tok/s.
-- Triton (`--stack triton`): the supported library recipe is gfx1250-only.
-  The historical gfx950 trial cloned triton-lang/triton into `/sgl-workspace/triton-custom` and
-  manually keyed a recipe `"gfx950 gfx1250"`; it built in about 4 min and
-  produced about 626 tok/s. This records that trial, not a shipped gfx950 recipe.
+Historical ww42 smoke covered SGLang and AITER on gfx950. Triton's trial was
+manually keyed for gfx950; the shipped source recipe remains gfx1250-only.
+Those timings/throughput are historical, not validation of today's build.
 
 ## 3. Environment: `akao doctor`, `oaka doctor` (seconds, read-only)
 

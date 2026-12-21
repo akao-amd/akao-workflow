@@ -18,25 +18,17 @@ reasons and open designs, not operating instructions.
 
 ## Status
 
-- Milestone 1 — servers and clients: `draft`, `check`, `compile`, `run`, `profile`,
-  `doctor`.  Done in ww41; verified on gfx950 with real sglang and InferenceX.
-- Milestone 2 — the stack, A-B-A and bisect: `[stack.<package>]`, the library's
-  `stacks.toml`, `commits` and `bisect` plans, `draft --stack`, `doctor` checks.  Built in
-  ww42 with hermetic tests (a stand-in package in a scratch git repo).  `stacks.toml` has
-  recipes for SGLang, AITER (gfx942/gfx950 and gfx1250) and Triton (gfx1250 only). Each
-  was built and served once on gfx950, with Triton manually keyed for gfx950 (TEST.md, layer 2).
-- Mirror and engines (ww42 weekend): `akao mirror`, profiles for vllm and ATOM, pinned
-  artifact roots.  Hermetic tests (stand-in vllm/ATOM servers, a scratch InferenceX repo,
-  stand-in ssh/docker/curl).  First real mirror 2026-10-13: `--dashboard` brought up the
-  dashboard's gpt-oss-120b MI355X vllm run on n10-17 (vllm/vllm-openai-rocm:v0.22.0; it
-  needed the entrypoint override). As of 2026-10-24, no plan was recorded as having run in
-  a mirror; the console's `/2026` held none.
-- Clients and shapes (ww43): `lockstep` fixed-seq clients and `trace` clients (2026-10-19),
-  prefill-decode disaggregation profiles (`[pd]`, 10-22; first one
-  `gpt-oss-120b/base1021-tp2-pdd`).  Hermetic tests with stand-in schedulers and routers.
-- NVIDIA and the controller's commands (2026-10-24): oaka on NVIDIA GPUs (nvidia-smi,
-  `gpt-oss-120b/gb300`), `akao init` setting NVIDIA workers up fully with an aarch64 oaka for
-  the GB300 trays; `akao task`, `akao open`, `akao rm` around a worker.
+Historical milestones (validation scope is in [TEST.md](TEST.md)):
+
+- ww41: servers/clients, draft/check/compile/run/profile/doctor; real gfx950 run.
+- ww42: stacks, A-B-A and bisect; hermetic package tests, SGLang/AITER real gfx950
+  runs. Triton's gfx950 trial was manually keyed; its shipped recipe is gfx1250-only.
+- ww42: mirror/dashboard, vllm/ATOM and pinned roots; stand-in engines and
+  SSH/Docker/curl. First dashboard mirror initialized October 13; as of October 24,
+  no measured mirror plan was recorded. This is history, not a current coverage claim.
+- ww43: lockstep and trace clients (October 19), PD profiles (October 22), with
+  stand-in schedulers/routers.
+- October 24: NVIDIA oaka, aarch64 delivery/GB300 setup and task/open/rm lifecycle.
 
 ## Local driver: `akao`
 
@@ -85,7 +77,8 @@ Git/docker-style subcommands; the console reaches a worker through SSH to its ho
 ### Decisions on reaching boxes and moving files
 
 - **tar over ssh, not rsync.**  Why: rsync is not installed on every box; tar and ssh are.
-  Every write is owned `root:root`, as the (root) worker containers write.
+  Writes use `root:root` when escalation is available; otherwise successful
+  writes belong to the SSH login, as described below.
 - **Merge, never mirror**: nothing is ever deleted at the destination (no `--delete`).  Why:
   each box's `/<year>` is a subset of the console's superset; a delete would wipe the work of
   other boxes.
@@ -170,13 +163,11 @@ invariants in [DEVELOPMENT.md](DEVELOPMENT.md), and test procedures in [TEST.md]
   `off_spec`, which marks results `OFFSPEC`.  Why: in ww41 three scripts calling themselves
   "InferenceX methodology" used 4x vs 10x prompts per concurrency and range ratios 0.8 vs
   1.0; templates an agent cannot edit end that drift.
-- **Every server starts on empty compile caches of its own** (Triton, XDG, the engine's),
-  unless the plan or profile points them elsewhere. Why: InferenceX warms each point with
-  one repeated prompt, leaving random-length requests to compile kernels during measurement.
-  Its runners give each job empty `TRITON_CACHE_DIR`/`XDG_CACHE_HOME`. In ww42
-  (1016 update_bench), a shared `SGLANG_CACHE_DIR` let TP1x2 reuse the preceding TP1's kernels
-  and appear 26% faster at 8k/1k c4, invalidating the comparison. Cold caches are the common
-  baseline; warm caches must be an explicit plan choice.
+- **Every server starts on empty compile caches of its own** (Triton, XDG, engine),
+  unless the plan/profile redirects them. Why: InferenceX's repeated-prompt warmup
+  leaves random-length requests compiling during measurement; shared caches let
+  later layouts reuse earlier kernels and confound comparisons (ww42). Cold caches
+  are the baseline; warm caches are an explicit plan choice.
 - **A fixed-seq point runs once by default, and its number is its first run** (`repeats` > 1
   keeps later runs in the results as raw data only; never an average or median).  Why (the
   user's norm, 10-23): run 1 is the window InferenceX publishes, one scored burst after its
@@ -187,19 +178,14 @@ invariants in [DEVELOPMENT.md](DEVELOPMENT.md), and test procedures in [TEST.md]
   norm (repeats 2, report run 2), which that cache made incomparable.  A lockstep (TP1x2: two
   TP1 servers measured under each other's load) reports per point its slowest server's run 1
   (`results/lockstep_<name>/summary.csv`), not their sum or mean.
-- **Profiles are named `<model>/<recipe>` (`<model>` alone = `<model>/base`), `<model>` being
-  the model family as the user names it; the GPU arch is a multiple-choice field in the
-  file, not part of the name.**  Recipes overlay one another (`extends`; `false` removes),
-  and `profile save` writes a plan's tweaks as such an overlay.  Why: consolidating an
-  experiment into a profile should be one command.
-- **A profile is a file; its variants live in it** (user, 12-01). Layout, shape, trace and
-  PD customizations use `[variant.<name>]`, served as `<recipe>:<name>`, composed with
-  `from` and inherited by name through `extends`. Conflicting composed values require
-  explicit resolution in the composing variant. Why: separate variants grew to 99
-  gpt-oss files, copying a recipe's two-line delta into eight parallel files.
-  Inheritance bypassed recipe-level changes: a v3 1M profile
-  missed v3's FP8 switches. Legacy `<recipe>-<variant>` names still resolve for plans and
-  briefs already on the boxes.
+- **Profiles are named `<model>/<recipe>`; `<model>` alone means `<model>/base`.**
+  The model is the user's family name, and architecture is a file field.
+  Why: named overlays and `profile save` consolidate an experiment without copying
+  full recipes. Fields and overlay semantics are in oaka/README.md.
+- **A profile is a file; its variants live in it** (user, 12-01).
+  `[variant.<name>]` tables compose and inherit by name; conflicting composed keys
+  need explicit resolution. Why: separate variant files duplicated deltas and missed
+  recipe-level changes. Legacy `<recipe>-<variant>` names still resolve for old plans.
 - **Profile inheritance stays inside the library; provenance is prose, not a dependency.**
   `extends` is the only reference a profile may make to another profile, and resolves
   inside the library; evidence and history belong in `#` comments.
@@ -332,25 +318,17 @@ invariants in [DEVELOPMENT.md](DEVELOPMENT.md), and test procedures in [TEST.md]
   immediately before writing. Per-controller directories remove that race while keeping
   records together in the journal and searchable with `controller/{,*/}`. Names are plain
   path components, not all digits, to distinguish them from record numbers.
-- **An artifact root is sorted by kind (ww44).** Task directories hold readable artifacts
-  (`.md`, `.html`, `.sh`, `.py`, `.patch`, `.toml`, `.log`, `.err`, `.txt`, oaka `.csv`/`.json`
-  results, and `.trace.json.gz` GPU traces as logs); checkouts use
-  `<root>/repos/<repo>/<purpose>`, kept binaries use `<root>/bin/<name>/...`, and other
-  material uses `<root>/misc/`. Why: akao-amd/script-journal keeps task directories;
-  clones, worktrees and built kernels made those directories impractical to retain.
-  **Checkouts are per purpose, not one per repo** (10-31): one checkout cannot hold two
-  revisions or move while serving. The former branch-only rule forced three extra
-  worktrees into `misc/` (fix_e21, 10-30). The replacement follows the user's
-  `/sgl-workspace/sglang/debug1` pattern under the artifact root, with serials for name
-  collisions. `oaka draft --stack` uses `<root>/repos/<pkg>/<task>` (before ww44,
-  `/root/trees/<pkg>-<task>`). Per-container roots avoid the cross-worker collisions
-  previously seen under `/<year>/nocopy`.
-- **Servers' compile caches go to `<root>/misc/`** (11-01), mirroring the plan directory's
-  path; before that they used `logs/cache_<name>/`. Starts still empty them, and verified
-  teardown deletes them unless `keep_caches = true`. Why: caches polluted journal task
-  directories during runs and survived killed steps (650 MB in one mono_e21 bracket).
-  B4 scans also required manual copies from running servers. `misc/` fits disposable
-  intermediates; `bin/` is for binaries intentionally retained or handed over.
+- **An artifact root is sorted by kind** (ww44): task directories hold readable
+  evidence; checkouts use `repos/<repo>/<purpose>`, retained binaries `bin/<name>/`,
+  other data `misc/`. Why: the journal excludes the latter three; mixing builds and
+  checkouts into task records made them impractical to retain.
+  **Checkouts are per purpose** (10-31), with serials for collisions: one tree cannot
+  move between revisions while serving. Oaka stack drafts use the task name as
+  purpose, so its plans share a tree. Per-container roots avoid cross-worker collisions.
+- **Servers' compile caches go to `misc/`** (11-01), mirroring the plan path.
+  Starts empty them; verified teardown removes them unless `keep_caches` is true.
+  Why: caches polluted journal records and survived killed steps. `bin/` is for
+  intentionally retained binaries, not disposable intermediates.
 - **Init validates an existing container before touching the host.** Why: adopting its
   root later left unused host directories; rerunning a mirror must not deliver an image-B
   brief into an image-A container.

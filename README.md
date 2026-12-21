@@ -137,10 +137,11 @@ Init performs these steps in order:
    thereafter fetch into `console/*`, including `console/main`, and fast-forward
    only when the worker is on `main`, clean and behind. Worker commits and edits
    are never moved. Install the matching static `oaka` beside the clone's library.
-9. From that clone's `utils/`, run `install_gh.sh` and `agent.sh --yes`, then
-   `pip install sgl-eval` and rustup into `/root/.cargo` for `[stack.sglang]`.
-   Already-installed tools are skipped; pip or rustup failures only warn.
-   Link `oaka` into `/usr/local/bin`.
+9. From the clone's `utils/`, run `install_gh.sh` only if gh is missing and
+   `agent.sh --yes` only if `/root/.local/bin/claude` is not executable. Existing
+   agents are not updated by refresh; use `agent.sh --codex-only` for an explicit
+   Codex update. Install sgl-eval and rustup if missing (failures warn), and link oaka
+   into `/usr/local/bin`.
 10. Clone InferenceX into `/<year>/nocopy/InferenceX`, or update the host's shared
     checkout to origin's latest `main`. Leave it unchanged with a warning if the
     update would lose uncommitted changes or commits on its local `main`.
@@ -350,29 +351,68 @@ tmux may retain a dead pane.
 
 ## Local Cursor and remote agents
 
-The personal Windows Cursor counterpart can initiate headless SSH/Docker
-print-mode work. The agent that services reverse callbacks through its tunnelled
-port is the [helper](CLAUDE.md#the-roles), a role that exists only on the laptop.
-Authorization, exact targets and sessions, callbacks and credential handling
-follow the [shared local/remote contract](CLAUDE.md#local-and-remote-agents).
+The personal Windows Cursor can initiate headless SSH/Docker print-mode work.
+The laptop agent servicing callbacks through a tunnelled port is the helper.
+Delegation roles, exact targets, authorization and sessions follow
+[the shared contract](CLAUDE.md#local-and-remote-agents); callbacks follow this section.
 
-The local bridge checkout's `nocopy/cursor_with_remote_agent/SKILL.md` (on the
-personal Windows machine, not on this console) is the canonical bridge manual. Its `scripts/cwra.py` provides `ask`, `agents`, `mcp` and
-`serve <subcommand>` (including start, inbox, claim, progress and finish).
-Its `scripts/local_agent.py` is distributed here as `utils/local_agent.py`,
-a Python 3.10+, stdlib-only callback client. `akao init` delivers committed
-workflow files, not the sibling bridge installation. Interactive worker-window
-ownership and handoff rules remain unchanged.
+The canonical bridge manual, `nocopy/cursor_with_remote_agent/SKILL.md`, lives on
+that laptop. Its `scripts/cwra.py` provides `ask`, `agents`/`discover`, `mcp` and
+`serve <subcommand>`. The standalone Python 3.10+ stdlib client is distributed here
+as `utils/local_agent.py`; init delivers committed workflow files, not the bridge.
+Each console handoff in `/root/.config/cwra/<port>/` supplies the client, auth.env
+and a token-only file. Credentials follow [CLAUDE.md](CLAUDE.md#credentials).
+
+### Callbacks to the helper
+
+The helper's reverse-tunnelled mailbox may listen at `127.0.0.1:<port>` on the
+named host. The pipe only carries ordinary-language jobs; the helper on the
+laptop interprets and performs them. Include every file, destination, rename,
+link and requested action, plus origin host, container, task/cwd and
+conversation ID in `--who` or the request. Use only the supplied endpoint/auth
+path; report its absence rather than inventing another route.
+
+The local bridge's `handoff --host H --container C --directory DIR` delivers
+`local_agent.py`, `auth.env` and token-only `token` into that **exact container**.
+Request a separate handoff for each recipient: a controller's private path
+is not automatically visible inside workers.
+
+```bash
+source /private/path/provided/by/bridge/auth.env  # no echo or shell tracing
+python3 "$AKAO_REPO_ROOT/utils/local_agent.py" ping
+python3 "$AKAO_REPO_ROOT/utils/local_agent.py" ask --no-wait \
+  --who "host=<host> container=akao_<name> task=<task-dir> session=<session-id>" \
+  --file ./REPORT.md --file ./summary.xlsx \
+  "put REPORT.md in the GPU group's shared folder and summary.xlsx in the Q4 notes; return both links"
+python3 "$AKAO_REPO_ROOT/utils/local_agent.py" job <saved-job-id>
+```
+
+`--file` and `--pull /absolute/remote/path` are repeatable; `--pull` is a fetch
+hint, not an upload. The delivered `/private/path/provided/by/bridge/local_agent.py`
+also works without a workflow checkout.
+MCP uses `python3 "$AKAO_REPO_ROOT/utils/local_agent.py" mcp` with
+the same environment.
+
+**Prevent callback deadlock:** if this remote turn is awaited by the same
+laptop chat that must act as the helper, post with `--no-wait`
+(MCP `wait: false`), return the job ID and end the remote turn. That chat
+claims, progresses and finishes the job with `ok` or `fail`, then resumes
+the exact remote session with the result. A caller may wait only when an
+independent helper is actively servicing the mailbox.
+
+`ping` proves transport, not active servicing. Only terminal `ok` is success;
+`fail` is failure, while pending, running and timeouts are not success.
+Save job IDs. After an interrupted/timed-out mutating ask, inspect the existing
+job before retrying; never blindly repost it.
 
 ## Deploying a controller
 
-A controller is a Claude agent on a Linux console that reaches the remote hosts
+A controller is an agent on a Linux console that reaches the remote hosts
 over SSH. It runs `akao`, opens worker agents in console tmux windows and records
 its commands. The console may itself be a container. This section covers machine
 setup; the [controller skill](skills/controller/SKILL.md) covers operating procedures.
 
-> Deployment draft dated 2026-10-10. Items marked TODO(user) remain
-> environment-specific questions, not completed setup instructions.
+Items marked TODO(user) are unresolved environment-specific setup details.
 
 **1. Tools.** Install the Docker CLI (remote daemons only; no local daemon required),
 OpenSSH client, git, tmux, Rust to build akao, and the Claude CLI. Static oaka builds
@@ -438,11 +478,11 @@ numbers. Unnamed controllers share `/<year>/<week>/controller/`.
 
 ```bash
 akao doctor                          # FAIL lines name their fix; tmux/claude/InferenceX are warnings
-tmux new-session -s console -n controller
 export AKAO_CONTROLLER=opus1         # this controller's name
-root="${AKAO_ARTIFACT_ROOT:-/$(date +%G)/ww$(date +%V)/controller/$AKAO_CONTROLLER}"   # = akao config ls
-mkdir -p "$root" && cd "$root"
-claude                               # first message: "You are controller opus1. Load the controller skill."
+record_root="${AKAO_ARTIFACT_ROOT:-/$(date +%G)/ww$(date +%V)/controller/$AKAO_CONTROLLER}"
+mkdir -p "$record_root"
+tmux new-session -s console -n controller -c "$record_root" 'exec claude'
+# First message: "You are controller opus1. Load the controller skill."
 ```
 
 The first message assigns the role under [role identification](CLAUDE.md#the-roles).

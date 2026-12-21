@@ -98,7 +98,8 @@ that run, using its [first repeat](#fixed-sequence-throughput); every repeat's
 JSON and log remain beside it.
 
 `run_all.sh`/`step.sh` exit codes are 0 for success, 3 for a failed gate (gsm8k
-score or fixed-seq throughput below its minimum), 2 for stack-install failure,
+score, fixed-seq throughput below its minimum, or incomplete trace capture),
+2 for single-run stack-install failure,
 1 for other failures, and 130 for Ctrl-C. A per-revision plan exits 1 if any
 step failed; a bisect exits 0 when it identifies a single first bad commit.
 
@@ -166,11 +167,9 @@ Each point runs `repeats` times (default 1), consecutively on the same server.
 InferenceX's published window: one scored burst after in-client warmup, including
 full prefill.
 
-Later repeats remain raw data because their cache state differs. In 2026-ww43
-on m12-33, SGLang's prefix/radix cache reused run 1's seeded prompts and skipped
-most prefill, producing up to 4x throughput at 70000/300. With prefix caching
-off, h13-17's later repeats were still 14–44% faster at concurrency 4 because
-run 1 had compiled kernels. These are historical observations, not universal ratios.
+Later repeats remain raw data: seeded prompts can reuse prefix/radix cache and
+skip prefill, or benefit from kernels compiled on run 1. Historical evidence and
+the superseded reporting norm are in [SPEC.md](../SPEC.md#decisions).
 
 ### Accuracy gate
 
@@ -296,14 +295,10 @@ An **A-B-A comparison**, `commits = [A, B, A]` with `clean = "never"`, tests
 whether B changes the measurement. The table adds B/A1 (the effect) and A2/A1
 (the return control). A2/A1 should return to about 1; otherwise investigate
 state retained across the swap, such as a JIT cache or installation.
-Trust B/A1 only when it exceeds run-to-run noise (about 1–2%; 2026-ww42:
-B/A1 = 1.014 between commits differing only in diffusion code). Use more steps
-(A-B-A-B-A) to confirm a small effect, not extra within-server repeats that
-further warm caches.
-
-Identical code also produced 666 versus 730 tok/s on cold versus warm servers.
-Servers can compile kernels during measurement; each step starts with empty compile caches
-and uses InferenceX's in-client warmup so this cost is treated consistently.
+Trust B/A1 only when it exceeds measured run-to-run noise; use more steps
+(A-B-A-B-A) to confirm a small effect. Within-server repeats further warm caches
+and do not replace that control. Each step starts with empty compile caches and
+uses InferenceX's in-client warmup so compilation cost is treated consistently.
 
 ### Bisect
 
@@ -323,6 +318,18 @@ fails; infrastructure failures are not regression verdicts. Measurements go to
 goes to `results/bisect/bisect.log`. At completion, the bisect is reset and the
 resulting tree reinstalled so the venv matches it. After Ctrl-C, the recovery
 command is printed instead.
+
+### Stack toolchain
+
+SGLang builds Rust extensions with cargo. Init attempts to install it, and
+`oaka doctor` warns if neither PATH nor `~/.cargo/bin` provides it. If missing,
+follow the recipe before the first `stack.sh` and report the version:
+`curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y`.
+If a permission check refuses the pipe into sh, download rustup-init and its
+`.sha256` from `https://static.rust-lang.org/rustup/dist/<target>/` into
+`<root>/misc/<task>/rustup/`, verify with `sha256sum -c`, and run with `-y`.
+Targets are `x86_64-unknown-linux-gnu` or `aarch64-unknown-linux-gnu` on GB300.
+This changes neither the brief's grants nor the recipe approval requirement (ww48).
 
 ### Package recipes
 
