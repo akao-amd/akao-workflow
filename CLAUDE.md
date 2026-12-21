@@ -174,7 +174,8 @@ Read credentials from the environment at use, for example `"$GH_TOKEN"`. Never p
 literal tokens (including `GH_TOKEN` or `AMD_LLM_API_KEY` values), keys or passwords in
 files, scripts, commits (including messages), tests, prompts, briefs, records, reports
 or saved commands; mask retained output. Claude Code saves approved commands verbatim in
-`.claude/settings.local.json` (git-ignored), which once exposed a token. Never save
+`.claude/settings.local.json` (git-ignored; [it once kept a
+token](accident_story.md#a-token-saved-in-settingslocaljson)). Never save
 unfiltered environments (`env`, `/proc/<pid>/environ`, `docker inspect`). Replace an
 exposed value with `<masked>` in artifacts you may write; report locations you cannot
 edit and keys to rotate.

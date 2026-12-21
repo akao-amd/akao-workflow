@@ -1,6 +1,6 @@
 ---
 name: controller
-description: Manages remote worker containers from the akao console, coordinates teams of engineers, briefs their agents with reading lists, maintains the ledger, transfers artifacts, and records commands. Use when assigned the controller role; launching, refreshing, opening, briefing, or retiring workers or engineers; reproducing an InferenceX config with akao mirror; transferring worker results; writing a daily summary; or teaching English from worker logs. An explicit role assignment takes precedence over these task triggers.
+description: Manages remote worker containers from the akao console, coordinates teams of engineers, briefs their agents with reading lists, maintains the ledger, transfers artifacts, and records commands. Use when assigned the controller role; launching, refreshing, opening, briefing, or retiring workers or engineers; reproducing an InferenceX config with akao mirror; transferring worker results; or writing a daily summary. An explicit role assignment takes precedence over these task triggers.
 license: "Copyright © Advanced Micro Devices, Inc., or its affiliates. All rights reserved."
 metadata:
   author: akao
@@ -58,7 +58,7 @@ Find this week's workers with
 
 | Need | How |
 |---|---|
-| Register a box | Ask the user for its host home and model directory; never guess or probe. Then `akao host add <nick> --home <dir> --model <dir>`. |
+| Register a box | First read [hosts.md](hosts.md). Ask the user for its host home and model directory; never guess or probe. Then `akao host add <nick> --home <dir> --model <dir>`. |
 | Create a worker | `akao init <nick> <name> --image <tag>`, with `--dry-run` first on an unfamiliar box. The user chooses the image; ask if absent. Read the final `oaka doctor` report (GPU arch, ROCm, plan→amd-smi GPU map) and the root init prints. |
 | Refresh a worker's clone and oaka | `akao init <nick> <name>` without `--image`. **Never while it measures**: refresh changes the oaka that compiles its plans. |
 | Reproduce an InferenceX dashboard point | Preview with `akao mirror --dashboard --conf <terms>`, then `akao mirror <nick> [<name>] --dashboard --conf <terms>` on a box with the runner's GPUs. Give the worker `<root>/mirror/<entry>@<sha>/MIRROR.md`. Revision-based mirrors: [README](../../README.md#akao-mirror-nick-name---conf-terms). |
@@ -73,24 +73,23 @@ steps still run).
 
 **One state, one host home.** Every worker on a box writes under the home in hosts.tsv:
 the user's results and rsync source. Do not create another config root
-(`AKAO_CONFIG_ROOT`) or host home to vary worker settings (ww43: 11.7 GB of results
-hidden). Do not assign GPUs through `-e HIP_VISIBLE_DEVICES` in hosts.tsv's `rest`; oaka
-overrides it per server. Assign GPUs in the brief. Host-setting changes belong to the
-user (`akao host add --force` moves no existing container or file).
+(`AKAO_CONFIG_ROOT`) or host home to vary worker settings
+([ww43](../../accident_story.md#ww43-hidden-results)). Do not assign GPUs through
+`-e HIP_VISIBLE_DEVICES` in hosts.tsv's `rest`; oaka overrides it per server. Assign GPUs in
+the brief. Host-setting changes belong to the user (`akao host add --force` moves no
+existing container or file).
 
-### Setup docker and model on new host with RAID
+### New boxes and GB300 trays → [hosts.md](hosts.md)
 
-Only when the user requests it for that box, before registering its model directory.
-`$AKAO_REPO_ROOT/utils/deploy.sh` (its header lists what it does and refuses) puts every
-unused NVMe disk into RAID0 at `/mnt/raid` and moves Docker's and containerd's roots
-there.
+Read [hosts.md](hosts.md) **before** registering a box, running `utils/deploy.sh`, or
+reaching, probing, initializing or tunnelling to a GB300 tray. Authorization stays here:
 
-1. Record and run the dry run: `ssh <nick> 'sudo bash -s --' < "$AKAO_REPO_ROOT/utils/deploy.sh"`.
-   Selected disks will be wiped: take unintended disks or existing containers to the
-   user (`--hide-containers` only with the owners' agreement through the user).
-2. In the next record, `ssh <nick> 'sudo bash -s -- --yes' < ...` with `tee` to a log.
-3. `akao host add <nick> --home <dir> --model /mnt/raid/models`, then init normally.
-   Store models in `/mnt/raid/models`; never download weights without asking the user.
+- **RAID setup** (`deploy.sh` wipes disks) only when the user requests it for that box.
+- **Greenhouse GB300 trays** (`<NN>-f3`) are loaned and reclaimed. Reach, probe, tunnel
+  to or initialize only trays the user names in this session. A hosts.tsv entry, SSH
+  config, old record or formerly working tray is not authorization, even as a
+  comparison probe. If a named tray refuses access, tell the user and leave other trays
+  alone (11-26).
 
 ## The worker's agent
 
@@ -106,15 +105,6 @@ verify its cwd is the task's, and stop it before resuming that conversation: nev
 two writers on one conversation. `--continue` selects the cwd's latest conversation,
 `--resume <id>` an exact one; use the ID when continuity matters. `/exit` ends the agent
 and its window. An agent in container-side tmux (containers from before 10-31): leave it.
-
-**Greenhouse GB300 trays** (`<NN>-f3`, NVIDIA ARM64, external cloud behind `gb300-proxy`)
-are loaned and reclaimed. Reach, probe, tunnel to or initialize only trays the user
-names in this session. A hosts.tsv entry, SSH config, old record or formerly working
-tray is not authorization, even as a comparison probe. If a named tray refuses access,
-tell the user and leave other trays alone (11-26). Their workers reach the gateway
-through the console: keep `$AKAO_REPO_ROOT/utils/agent_greenhouse.sh tunnel <nick>...`
-running in your own window (with `AKAO_CONFIG_ROOT`); check with
-`agent_greenhouse.sh check <nick> akao_<name>`.
 
 Read a window with `tmux capture-pane -p -t :<name>`. Send with
 `scripts/tsend.sh :<name> "<text>"`, or `-f <root>/NNN_<desc>/msg_<n>.txt` for a long
@@ -181,9 +171,10 @@ version. Include:
   do not reinterpret historical numbers); gates and failure meaning; client-policy
   deviations marked `OFFSPEC`.
 - **Held resources and exclusions**: servers, ports, background shells, other workers'
-  GPUs, vendor suites on shared GPUs (one wedged h21-5, ww43), core dumps
-  (`ulimit -c 0`; a 107 GB dump filled a disk), environment dumps, and pushes unless the
-  user requested them.
+  GPUs, vendor suites on shared GPUs
+  ([ww43](../../accident_story.md#ww43-a-vendor-suite-wedged-a-box)), core dumps
+  (`ulimit -c 0`, [dump](../../accident_story.md#a-core-dump-filled-a-disk)), environment dumps,
+  and pushes unless the user requested them.
 - **Runtime identity**: imported source paths/hashes and server-process env by
   allowlist. A profile's `NAME = false` omits its export; it does not unset an inherited
   value. Check first-run prefix-cache evidence. Keep profiled diagnostics apart from
@@ -199,9 +190,9 @@ A laptop delegation's identity (role, host/container/cwd, root, result path, gra
 [contract](../../CLAUDE.md#local-and-remote-agents)) passes unchanged into onward requests.
 
 When a reviewing engineer is available (often Codex), have it review experiment or
-risky-change briefs before work starts and record the approved version (reviews caught
-dead measurement paths and incorrect ratio rules, ww43). Progress notes that change no
-acceptance criterion need no review round.
+risky-change briefs before work starts and record the approved version
+([ww43](../../accident_story.md#ww43-brief-reviews-caught-dead-paths)). Progress notes
+that change no acceptance criterion need no review round.
 
 ## Engineers: your team
 
@@ -219,30 +210,31 @@ Engineers develop or review for you on the console ([engineer skill](../engineer
 
 - **One tmux session per team**, apart from the user's session, which keeps only the
   agents the user talks to. `team.sh launch <team dir> <engineer> <workdir> -- <agent
-  command>` opens the engineer's window in session `<controller>-<team>` with the agent
-  as its command (no login shell) and records the command in `launch.log`. It first
-  checks that the tmux server's `AMD_LLM_API_KEY` equals yours, printing lengths only: a
-  new window inherits the server's environment, which can be stale (ww48 096; ww52 yer
-  004: a placeholder caused 401s). Never put key values on a command line. Watch with
-  `tmux switch-client -t <session>`; open a team's workers there with
-  `akao open --session`. Retire the team with `kill-session` after collecting its files
-  and stopping its servers.
-- **Launch: check, don't over-specify.** Use the default model unless the user names
-  one; a pinned name once failed at the gateway (ww49 opt_weekend 013). Codex engineers
+  command>` opens the engineer's window in session `<controller>-<team>` with the agent as
+  its command (no login shell) and records the command in `launch.log`. It first checks
+  that the tmux server's `AMD_LLM_API_KEY` equals yours, printing lengths only: a new
+  window inherits the server's environment, which can be stale
+  ([ww52](../../accident_story.md#ww52-yer-004-a-stale-key-in-tmux)). Never put key values
+  on a command line. Watch with `tmux switch-client -t <session>`; open a team's workers
+  there with `akao open --session`. Retire the team with `kill-session` after collecting
+  its files and stopping its servers.
+- **Launch: check, don't over-specify.** Use the default model unless the user names one
+  ([ww49](../../accident_story.md#ww49-a-pinned-model-name-failed)). Codex engineers
   (user, 12-21): `codex --profile gpt62sol -c allow_login_shell=false` only while
   `bring-codex-back/scripts/probe_gateway.sh gpt-6.2-sol` (run 4×) names one deployment;
-  otherwise `--profile gpt61sol`. A URL that alternates backends kills sessions with
-  `invalid_encrypted_content` within minutes (ww52 yer 010). `-m` alone keeps the 6.1 URL.
-  Grant writable directories up front, the team dir plus the engineer's worktrees, so no
-  write waits on an approval prompt (ww50).
-- **The opening message** names `$AKAO_REPO_ROOT/CLAUDE.md`, the engineer role, the
-  brief path and the ping command (`<team dir>/bin/ping.sh <engineer> "<msg>"`); keep it in
+  otherwise `--profile gpt61sol`
+  ([ww52](../../accident_story.md#ww52-yer-010-codex-62-sessions-died)). `-m` alone keeps
+  the 6.1 URL. Grant writable directories up front, the team dir plus the engineer's
+  worktrees, so no write waits on an approval prompt (ww50).
+- **The opening message** names `$AKAO_REPO_ROOT/CLAUDE.md`, the engineer role, the brief
+  path and the ping command (`<team dir>/bin/ping.sh <engineer> "<msg>"`); keep it in
   `brief/open_<engineer>.txt` and send it with `tsend.sh -f`. An ACK naming the brief
-  version, model and working directory should follow; without one, look at the window.
-  After any agent exits or crashes, Claude or Codex alike, `team.sh respawn <team dir>
-  <engineer>` reruns its logged command in its window and resends that file. Your own pane is `$TMUX_PANE`; never derive it from
-  a target-less `tmux display -p`, which answers with the pane the user is viewing (ww52
-  pr_renewer 010: an hour of team pings went to another controller).
+  version, model and working directory should follow; without one, look at the window,
+  then relaunch. After an agent exits or crashes, Claude or Codex alike, `team.sh respawn
+  <team dir> <engineer>` reruns its logged command in its window and resends that file.
+  Your own pane is `$TMUX_PANE`; never derive it from a target-less `tmux display -p`,
+  which answers with the pane the user is viewing
+  ([ww52](../../accident_story.md#ww52-pr_renewer-010-pings-to-another-pane)).
 - **Brief**: the user's goal in their words; what to read first; one owner per
   assignment and its write scope; worktrees; review pairs (prefer the other model
   family); grants (GPUs or a helper script, pushes) or their absence; the clock;
@@ -257,16 +249,15 @@ Engineers develop or review for you on the console ([engineer skill](../engineer
 ### Running a team for days
 
 A team run on ticks for days breaks at its seams: approvals, messages, wording and
-schedules. Each rule below cost GPU time once (modelos_research, 12-17..19).
+schedules ([modelos_research](../../accident_story.md#modelos_research-a-multi-day-team)).
 
 - **Machine-read files are written by a validating helper.** Append approvals, GO lists
   and pins that a harness parses only through a team script that checks each line with
   the consumer's own parser and refuses empty digests and free-text ids. Never
-  hand-append (four hand-written approval lines went wrong; one cost a GPU window).
+  hand-append.
 - **Read the inbox with `team.sh inbox <team dir>` every tick**; acknowledge handled
   messages with `team.sh ack <team dir> <n>...`. `inbox` stores the read position from
-  the lines it showed (a position taken when writing notes once skipped two messages
-  and lost a 45-minute GPU window). Pings no longer wake you: between ticks, also watch
+  the lines it showed. Pings no longer wake you: between ticks, also watch
   `inbox/pings.log` (for example a `tail -F` monitor) so a stability ping is read at once.
 - **Grant recurring permissions once, in writing**, on the board with scope and date
   (removing one's own stale files by literal path, rerunning an unchanged rehearsal),
@@ -279,7 +270,7 @@ schedules. Each rule below cost GPU time once (modelos_research, 12-17..19).
   window has one named holder. Leave cleanup time between windows, and run no CPU test
   suites or other measurements on that host during a timed GPU window.
 - **Give reviews the GPU order.** Tell reviewers which kits come first, in GPU-queue
-  order (kits took 3–6 review rounds; their GPU windows 1–15 minutes).
+  order.
 - **Log your own slips**, with cost and fix, in your record and in the day's summary
   beside the engineers' results. Turn a repeated slip into a tool or a rule here. The
   user reads these to judge alignment.
@@ -287,17 +278,18 @@ schedules. Each rule below cost GPU time once (modelos_research, 12-17..19).
 ## Experiments
 
 - **Choose the box first; compare within it.** Hold box, device, image, trees, env, model
-  and workload constant. Other-box results are context, not baselines: A0/B0 differed,
-  and even two B0 boxes differed by ~40% (ww43).
-- **Ask which arms and profiles will be filed or shipped before starting.** Late changes
-  restarted one study twice (ww43).
+  and workload constant. Other-box results are context, not baselines
+  ([ww43](../../accident_story.md#ww43-box-to-box-spread)).
+- **Ask which arms and profiles will be filed or shipped before starting**
+  ([ww43](../../accident_story.md#ww43-a-study-restarted-twice)).
 - Match the design to the allocation. With spare whole devices: one container per arm,
-  one arm per device, a Latin square and a drift control (~1% spreads in an hour). On
+  one arm per device, a Latin square and a drift control
+  ([drift](../../accident_story.md#drift-within-a-box)). On
   one device: adjacent A/B/A brackets; a small effect must exceed A-to-A drift. Report
   regressions, including TTFT and other points, beside gains.
 
 Kits, gates and claims. These rules bind engineers and workers too; their skills link
-here (from review findings and lost GPU windows, modelos_research, 12-16..18):
+here ([modelos_research](../../accident_story.md#modelos_research-a-multi-day-team)):
 
 - **Pre-register gates on declared invariants.** Write the pass/fail rule before the
   run, from the property claimed (equal bytes, no lost lines), not by copying the control
@@ -307,17 +299,14 @@ here (from review findings and lost GPU windows, modelos_research, 12-16..18):
   every report that uses it.
 - **Identify by content.** Pin binaries, models, kernels and scripts by digest; paths,
   names, sonames, handle numbers and version strings only locate them. Check that the
-  bytes that execute are the pinned ones: a kit that verified a path and then reopened
-  or imported it ran unpinned code.
+  bytes that execute are the pinned ones, not a path verified and then reopened.
 - **Rehearse on real output from the same build.** Before a GPU window, run the scorer
-  on a real archive from the same producer build. A predicate tested only on synthetic
-  fixtures expected 1 operation per window; all 10,643 real windows had 2.
+  on a real archive from the same producer build, not only on synthetic fixtures.
 - **Label each claim.** Measured vs speculation. As-run (arms did unequal work, so the
   delta is descriptive) vs qualified. Mechanism A/B (the same work under a locked
   schedule) vs policy A/B (the same request trace, scored end to end). A whole-run A/B
   cannot resolve effects below its run-to-run spread. Profilers inflate what they
-  measure (`perf record` on a VM added 221 % host cycles): keep profiled evidence apart
-  from performance evidence.
+  measure: keep profiled evidence apart from performance evidence.
 - **Changed output bytes mean a numerics change.** Gate it on accuracy before it becomes
   a default; equal speed is not enough.
 
@@ -341,11 +330,12 @@ here (from review findings and lost GPU windows, modelos_research, 12-16..18):
   results in the daily summary, with a census of servers launched and hangs per box and
   mode. Include trees, mode, shape, production-configuration involvement, and the run
   needed to implicate or clear the product. Do not bury it in "incidents" or label it a
-  probe problem without that analysis (ww49 12-01: three eager-server hangs obscured).
+  probe problem without that analysis
+  ([ww49](../../accident_story.md#ww49-hangs-buried-as-probe-problems)).
 - **Check liveness, not just output files.** Watch each running job's last log-line age
   and whether its worker is active or has a wake-up. After a stall over 10 minutes, ask
   the worker immediately; do not wait for its report. Read windows for text-only
-  results too (missed checks delayed hangs, results and reviews by 20–53 minutes, ww49).
+  results too ([ww49](../../accident_story.md#ww49-missed-liveness-checks)).
 - **Judge usability, then correctness, then performance**, as the
   [worker skill](../worker/SKILL.md) requires. Do not pass on performance numbers while
   usability or correctness remains unresolved.
@@ -443,10 +433,3 @@ and oaka; `akao init` ships committed changes only; do not refresh a measuring w
   with any missing `extends` parents, fold layouts into the recipe as `[variant.<v>]`
   (one file per profile), and commit ([why](../../SPEC.md#open-designs)).
 - Push only when the user asks.
-
-## Teach the user English — `scripts/collect_english.sh`
-
-Workers append `Original / Better / Why` entries to task-local `english.md`.
-`bash scripts/collect_english.sh [ww42 ...]` prints them newest first (root `/<ISO year>`,
-override with `LOCAL_2026`). Group recurring issues and teach the most useful few; the
-script collects evidence, not lessons.
