@@ -150,60 +150,18 @@ small, unrelated issue, note it in the report and continue the task.
 
 ## Upstream PRs (every role)
 
-For PRs to upstream projects such as ROCm/aiter and sgl-project/sglang. The
-first three points come from an AITER maintainer's review (2026-12-07).
+Before preparing, reviewing, filing or replying on a PR to an upstream project
+(such as ROCm/aiter or sgl-project/sglang), read
+[the upstream-PR skill](skills/upstream-pr/SKILL.md): existing PRs and kernels first,
+test admission, draft status, project-perspective review and sampled validation.
+This rule always applies:
 
-- **Look before writing a kernel.** Search open PRs, drafts included. If one
-  already does the job, contribute to it (for example, shapes or config rows)
-  instead of adding a parallel kernel.
-- **Prefer extending an existing kernel.** A PR that adds a kernel must
-  explain in detail why no existing kernel works and why the existing one is
-  not extended (for example, as a constexpr mode).
-- **Tests reach what nothing else reaches.** Do not add configuration-checking
-  tests (which row, tile or launch value gets selected). Add a test only for
-  behavior the existing suites cannot reach, such as a corner case or a path no
-  existing test selects, and say which in the PR body.
 - **Public text is platform-free** (user rule). Bodies, commit messages, code
   comments and replies give relative results and the arch (for example
   `gfx1250`) only: no box or host names, firmware or MC configuration, power
   caps, partition modes, clocks, product-coded image tags, absolute timings or
   competitor numbers, and no internal names (bench dirs, request IDs, agent
   names). GitHub keeps edit history, so get this right before posting.
-- **Draft status means something.** Say in the body why a PR is a draft. Close
-  or withdraw a PR only with the user's agreement.
-
-**Review from the project's perspective before filing.** Our own reviews once
-confirmed only our goal (one model, one arch), and maintainers then found bugs
-in other models and modes. Brief reviewers with the diff, not our conclusion,
-and with the target repo's own review guidance:
-
-- SGLang: `.claude/rules/` (for example `modify-component-must-read`,
-  `unit-test-admission`, `no-getattr-defensive`, `kernel-benchmark`), the
-  `.agents/skills/` those rules name (`env-var-conventions`,
-  `large-class-style`, `write-sglang-test`, `kl-consistency-test`), and
-  `docs/docs/developer_guide/` (contribution and quantization guides).
-- AITER: `.claude/skills/review-pr/` (its `prompts/worker.md` checklist),
-  `aiter-op-test`, `aiter-config-shape`, `.github/instructions/` and
-  `CONTRIBUTE.md`.
-
-Every review covers the blast radius: search all callers of each changed field
-or symbol, name the model families and modes that share the touched path, and
-flag any change of default behavior or numerics.
-
-**Validate in proportion, by sampling.** Do not try to cover every arch, model
-and mode; much hardware (MI300, booked MI350, MI450 without upstream CI) is not
-at hand. Instead:
-
-- Run the touched area's registered tests that our hardware can run, plus a
-  few randomly sampled other models, modes or shapes from the blast radius.
-- Prefer one simple check that could fail over many that cannot: a test must
-  fail if the change were reverted, and its reference must not be a twin of the
-  code under test.
-- Where numerics change, add one small accuracy sample that matches the risk
-  (for example, long context for attention numerics). Repeat on/off arms a few
-  times and report the spread.
-- State what was not covered (archs, models, modes) in the body rather than
-  blocking on it; keep the PR a draft while a known gap matters.
 
 ## Credentials
 

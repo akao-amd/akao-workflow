@@ -74,7 +74,7 @@ numbered list. Each item names a must-fix, should-fix or question for the user. 
   backed by a result path;
 - the blast radius: callers of changed symbols, other models and modes on the touched
   path, changes of default behavior or numerics;
-- for upstream PRs, the [Upstream PRs](../../CLAUDE.md#upstream-prs-every-role) rules.
+- for upstream PRs, the [upstream-PR skill](../upstream-pr/SKILL.md).
 
 An approval covers one sha. A new commit needs a new review.
 
