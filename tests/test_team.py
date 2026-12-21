@@ -1,0 +1,203 @@
+"""skills/controller/scripts/team.sh against a tmux stand-in (tests/fake_tmux.py)."""
+from concurrent.futures import ThreadPoolExecutor
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+TEAM = ROOT / "skills/controller/scripts/team.sh"
+KEY = "sk-test-0123456789abcdef"
+
+
+class TeamTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(subprocess.run, ["rm", "-rf", str(self.tmp)])
+        bin_dir = self.tmp / "bin"
+        bin_dir.mkdir()
+        tmux = bin_dir / "tmux"
+        tmux.write_text(f"#!/bin/sh\nexec {sys.executable} -I {ROOT / 'tests/fake_tmux.py'} \"$@\"\n")
+        tmux.chmod(0o755)
+        self.state = self.tmp / "tmux.json"
+        self.log = self.tmp / "tmux.log"
+        self.set_tmux(running=True, global_env={"AMD_LLM_API_KEY": KEY})
+        self.env = {
+            "PATH": f"{bin_dir}:{os.environ['PATH']}", "HOME": str(self.tmp),
+            "FAKE_TMUX_STATE": str(self.state), "FAKE_TMUX_LOG": str(self.log),
+            "AMD_LLM_API_KEY": KEY, "TEAM_TZ": "UTC",
+        }
+        self.team = self.tmp / "ctl" / "007_alpha"
+        self.team.parent.mkdir()
+        self.work = self.tmp / "work"
+        self.work.mkdir()
+
+    def set_tmux(self, running=True, global_env=None, sessions=None):
+        self.state.write_text(json.dumps({
+            "running": running, "global": global_env or {}, "sessions": sessions or {}}))
+
+    def tmux_calls(self, cmd):
+        if not self.log.exists():
+            return []
+        return [c for c in map(json.loads, self.log.read_text().splitlines()) if c and c[0] == cmd]
+
+    def run_team(self, *args, ok=True, env=None):
+        p = subprocess.run(["bash", str(TEAM), *map(str, args)], capture_output=True, text=True,
+                           env={**self.env, **(env or {})})
+        if ok is not None:
+            self.assertEqual(p.returncode == 0, ok, p.stdout + p.stderr)
+        return p
+
+    def init(self, *engineers):
+        return self.run_team("init", self.team, *(engineers or ("opus", "codex")))
+
+    # init
+
+    def test_init_creates_the_layout_and_a_ping_helper_and_is_idempotent(self):
+        self.init()
+        for d in ("brief", "requests", "results", "reviews", "questions", "inbox", "bin",
+                  "opus", "codex"):
+            self.assertTrue((self.team / d).is_dir(), d)
+        board = (self.team / "BOARD.md").read_text()
+        self.assertIn("| opus |", board)
+        (self.team / "BOARD.md").write_text("mine\n")
+        self.init("opus", "third")
+        self.assertEqual((self.team / "BOARD.md").read_text(), "mine\n")
+        self.assertTrue((self.team / "third").is_dir())
+        p = subprocess.run([str(self.team / "bin/ping.sh"), "third", "ACK"], capture_output=True,
+                           text=True, env=self.env)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("#1 third: ACK", (self.team / "inbox/pings.log").read_text())
+
+    def test_init_rejects_reserved_and_path_names(self):
+        for bad in ("inbox", "../x", "a/b", ".hidden"):
+            self.run_team("init", self.team, bad, ok=False)
+            self.assertFalse((self.team / "inbox/pings.log").exists())
+
+    # ping, inbox, ack
+
+    def test_concurrent_pings_get_distinct_consecutive_numbers(self):
+        self.init()
+        with ThreadPoolExecutor(8) as ex:
+            list(ex.map(lambda i: self.run_team("ping", self.team, "opus", f"msg {i}"), range(24)))
+        ids = sorted(int(m) for m in re.findall(r" #(\d+) opus: ",
+                                                (self.team / "inbox/pings.log").read_text()))
+        self.assertEqual(ids, list(range(1, 25)))
+
+    def test_ping_rejects_strangers_empty_and_multiline_messages(self):
+        self.init()
+        self.run_team("ping", self.team, "mallory", "hi", ok=False)
+        self.run_team("ping", self.team, "opus", "  ", ok=False)
+        self.run_team("ping", self.team, "opus", "two\nlines", ok=False)
+        self.assertEqual((self.team / "inbox/pings.log").read_text(), "")
+
+    def test_inbox_lists_unacked_marks_new_and_stores_the_read_position(self):
+        self.init()
+        self.run_team("ping", self.team, "opus", "SURVEY ready: opus/SURVEY.md")
+        self.run_team("ping", self.team, "codex", "ACK")
+        out = self.run_team("inbox", self.team).stdout
+        self.assertEqual(out.count("NEW "), 2, out)
+        self.assertEqual((self.team / "inbox/read_pos").read_text().strip(), "2")
+
+        self.run_team("ping", self.team, "codex", "STATUS: codex/STATUS.md")
+        out = self.run_team("inbox", self.team).stdout
+        self.assertRegex(out, r"(?m)^    .*#1 opus: SURVEY ready")
+        self.assertRegex(out, r"(?m)^NEW .*#3 codex: STATUS")
+        self.assertIn("unacknowledged: 3 (#1 #2 #3); read position 3 (was 2)", out)
+
+        self.assertIn("acked #1", self.run_team("ack", self.team, "1", "#2").stdout)
+        self.run_team("ack", self.team, "2")  # idempotent
+        out = self.run_team("inbox", self.team).stdout
+        self.assertNotIn("#1 opus", out)
+        self.assertNotIn("#2 codex", out)
+        self.assertIn("unacknowledged: 1 (#3)", out)
+        self.assertEqual((self.team / "inbox/acked").read_text().split(), ["1", "2"])
+
+    def test_ack_rejects_unknown_numbers_without_writing(self):
+        self.init()
+        self.run_team("ping", self.team, "opus", "ACK")
+        self.run_team("ack", self.team, "1", "2", ok=False)
+        self.run_team("ack", self.team, "x", ok=False)
+        self.assertEqual((self.team / "inbox/acked").read_text(), "")
+
+    # launch
+
+    def launch(self, *extra, ok=True, env=None, eng="opus"):
+        return self.run_team("launch", self.team, eng, self.work, *extra, "--",
+                             "codex", "--profile", "gpt62sol", "-c", "allow_login_shell=false",
+                             ok=ok, env=env)
+
+    def assert_no_key(self, p):
+        self.assertNotIn(KEY, p.stdout + p.stderr)
+        self.assertNotIn(KEY, (self.team / "launch.log").read_text()
+                         if (self.team / "launch.log").exists() else "")
+
+    def test_launch_runs_the_agent_as_the_window_command_and_records_it(self):
+        self.init()
+        p = self.launch()
+        self.assert_no_key(p)
+        self.assertIn("matches this shell's", p.stdout)
+        (call,) = self.tmux_calls("new-session")
+        self.assertEqual(call[call.index("-s") + 1], "ctl-alpha")
+        self.assertEqual(call[call.index("-n") + 1], "opus")
+        self.assertEqual(call[call.index("-c") + 1], str(self.work))
+        self.assertEqual(call[-1],
+                         "codex --profile gpt62sol -c allow_login_shell=false; exec bash")
+        self.assertIn("opus session=ctl-alpha", (self.team / "launch.log").read_text())
+
+        self.launch(eng="codex", env={"AKAO_CONTROLLER": "yer"})  # names the session
+        second = self.tmux_calls("new-session")[1]
+        self.assertEqual(second[second.index("-s") + 1], "yer-alpha")
+        p = self.launch("--session", "ctl-alpha", eng="codex")
+        (win,) = self.tmux_calls("new-window")
+        self.assertEqual(win[win.index("-t") + 1], "=ctl-alpha:")
+        self.launch("--session", "ctl-alpha", eng="codex", ok=False)  # window exists
+
+    def test_launch_refuses_a_stale_tmux_key_without_printing_either_value(self):
+        self.init()
+        stale = "placeholder-value"
+        self.set_tmux(global_env={"AMD_LLM_API_KEY": stale})
+        p = self.launch(ok=False)
+        self.assert_no_key(p)
+        self.assertNotIn(stale, p.stdout + p.stderr)
+        self.assertIn(f"tmux: {len(stale)} chars, here: {len(KEY)} chars", p.stderr)
+        self.assertIn('set-environment -g AMD_LLM_API_KEY "$AMD_LLM_API_KEY"', p.stderr)
+        self.assertEqual(self.tmux_calls("new-session"), [])
+
+        self.set_tmux(global_env={})  # unset in tmux
+        self.launch(ok=False)
+        self.set_tmux(global_env={"AMD_LLM_API_KEY": KEY},
+                      sessions={"ctl-alpha": {"env": {"AMD_LLM_API_KEY": stale}, "windows": []}})
+        p = self.launch(ok=False)
+        self.assertIn("session ctl-alpha", p.stderr)
+        self.assertIn("set-environment -t ctl-alpha", p.stderr)
+
+        p = self.launch("--force-key")
+        self.assert_no_key(p)
+        self.assertEqual(len(self.tmux_calls("new-window")), 1)
+
+    def test_launch_without_a_tmux_server_relies_on_this_shells_environment(self):
+        self.init()
+        self.set_tmux(running=False)
+        self.assertIn("no tmux server yet", self.launch().stdout)
+        self.assertEqual(len(self.tmux_calls("new-session")), 1)
+
+    def test_launch_refuses_missing_key_key_on_the_command_line_and_bad_targets(self):
+        self.init()
+        self.launch(ok=False, env={"AMD_LLM_API_KEY": ""})
+        p = self.run_team("launch", self.team, "opus", self.work, "--", "env", f"K={KEY}", "codex",
+                          ok=False)
+        self.assertIn("contains the key's value", p.stderr)
+        self.assertNotIn(KEY, p.stdout + p.stderr)
+        self.launch(eng="mallory", ok=False)
+        self.run_team("launch", self.team, "opus", self.tmp / "nowhere", "--", "codex", ok=False)
+        self.run_team("launch", self.team, "opus", self.work, ok=False)  # no command
+        self.assertEqual(self.tmux_calls("new-session"), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
