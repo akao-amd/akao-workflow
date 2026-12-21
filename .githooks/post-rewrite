@@ -1,0 +1,5 @@
+#!/bin/sh
+# Rebuild after a rebase (`pull --rebase` with local commits included), whatever the git
+# version ran per pick.  `commit --amend` already ran post-commit.
+[ "${1:-}" = rebase ] || exit 0
+exec "$(dirname "$0")/post-commit"

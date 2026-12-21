@@ -419,15 +419,15 @@ digest; the clone lives at `/root/script-journal` and pushes ledger-only commits
 ## You are also the tools' developer
 
 Use the console checkout, `$AKAO_REPO_ROOT`, which supplies worker updates
-([Fixing the tools](../../CLAUDE.md#fixing-the-tools)). The post-commit hook builds akao
+([Fixing the tools](../../CLAUDE.md#fixing-the-tools)). Its git hooks build akao
 and oaka; `akao init` ships committed changes only; do not refresh a measuring worker.
 
 - **A worker patch**: copy it path-preservingly
   (`akao cp <nick>:<ww>/<name>/<NNNN>_<desc>/0001-x.patch :`), review it, apply it with
   `git -C "$AKAO_REPO_ROOT" am /<year>/<ww>/<name>/<NNNN>_<desc>/0001-x.patch`, test, and
-  report the commit. `git am` and `git pull --rebase` do not run the post-commit hook:
-  run `bash "$AKAO_REPO_ROOT/.githooks/post-commit"` afterwards, or akao and `oaka/bin`
-  stay at the previous commit (ww49).
+  report the commit. The hooks rebuild akao and `oaka/bin` after commits, `git am`, `pull`
+  and rebases that replay commits. After `reset` or a rebase that only fast-forwards, run
+  `.githooks/post-commit` yourself, or both stay at the previous commit (ww49).
 - **A worker push** (the user asked it to push to `origin/main`): its report names
   commit IDs. `git -C "$AKAO_REPO_ROOT" pull --rebase origin main`, then run the tests it
   could not run; report any failure.

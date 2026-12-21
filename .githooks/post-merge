@@ -1,0 +1,4 @@
+#!/bin/sh
+# git merge and git pull (fast-forward included, and `pull --rebase` with no local
+# commits) do not run post-commit: rebuild the tools here too.
+exec "$(dirname "$0")/post-commit"

@@ -1,0 +1,8 @@
+#!/bin/sh
+# git am (and `rebase --apply`) does not run post-commit: rebuild the tools once, after the
+# series' last patch.  If that last patch is skipped, run .githooks/post-commit yourself.
+d="$(git rev-parse --git-path rebase-apply)"
+if [ -f "$d/next" ] && [ -f "$d/last" ] && [ "$(cat "$d/next")" -lt "$(cat "$d/last")" ]; then
+    exit 0
+fi
+exec "$(dirname "$0")/post-commit"
