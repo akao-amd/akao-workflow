@@ -45,6 +45,7 @@ if [ -n "${EXPECT_LOCAL:-}" ] && [ "$LOCAL_SHA" != "$EXPECT_LOCAL" ]; then
     echo "local branch is not EXPECT_LOCAL; refusing" >&2; exit 2
 fi
 [ -z "$(git status --porcelain --untracked-files=no)" ] || { echo "tracked modifications; refusing" >&2; exit 2; }
+git show -s --format='commit: %H%nsubject: %s%nauthor: %an <%ae>%ncommitter: %cn <%ce>' "$BRANCH"
 gh auth setup-git
 git remote add "$REMOTE" "https://github.com/${FORK}.git"
 created=1
