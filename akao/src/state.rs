@@ -263,8 +263,12 @@ pub fn controller_root(
 
 /// A controller name is one plain path component of at most 64 characters: letters,
 /// digits, `.`, `_`, `-`; no leading `.` or `-`, and not all digits (a three-digit name
-/// would be read as a record number in the shared root).
+/// would be read as a record number in the shared root).  `repos`, `bin` and `misc` are
+/// reserved: the journal excludes those directories, so a record there would not be kept.
 pub fn check_controller_name(n: &str) -> Result<()> {
+    if matches!(n, "repos" | "bin" | "misc") {
+        bail!("{CONTROLLER_ENV}={n} is reserved: the journal excludes repos/, bin/ and misc/; choose another name");
+    }
     let plain = !n.is_empty()
         && n.len() <= 64
         && n.chars()
@@ -448,10 +452,24 @@ mod tests {
             ("/2026/ww48/gb_ctl".into(), ARTIFACT_ROOT_ENV)
         );
         assert!(r(Some("rel/dir"), None).is_err());
-        for bad in ["a/b", "..", ".hidden", "-x", "123", "", "a b", &"x".repeat(65)] {
+        for bad in [
+            "a/b",
+            "..",
+            ".hidden",
+            "-x",
+            "123",
+            "",
+            "a b",
+            &"x".repeat(65),
+            "repos",
+            "bin",
+            "misc",
+        ] {
             assert!(check_controller_name(bad).is_err(), "{bad:?} accepted");
         }
-        for good in ["opus1", "gpt-oss_2x", "r31261v", "c.2"] {
+        let err = format!("{:#}", controller_root(None, Some("misc"), "2026", "ww49").unwrap_err());
+        assert!(err.contains("reserved"), "{err}");
+        for good in ["opus1", "gpt-oss_2x", "r31261v", "c.2", "misc2", "bins", "Repos"] {
             check_controller_name(good).unwrap();
         }
     }
