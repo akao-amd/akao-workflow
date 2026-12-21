@@ -253,6 +253,12 @@ GROK_MODEL=grok-4.3 grok -p 'Reply with just OK.'
 Expect the answers, one `litellm` process after two simultaneous first launches,
 and neither key in `~/.local/share/grok-proxy/proxy.log`.
 
+After changing the Codex update path, `bash utils/agent.sh --codex-only` on an existing
+install must report the old and new versions and rewrite only `~/.codex/model_catalog.json`
+(and the npm project's unchanged `.npmrc`)
+(compare `ls -l --time-style=full-iso ~/.codex ~/.local/bin` before and after), and
+`bash -c 'source utils/agent.sh; declare -F update_codex'` must install nothing.
+
 Then the sandbox, interactively in a scratch folder (`grok`, no flags): it starts in auto
 mode; `python3 -c 'print(2+2)'` runs without a prompt; `echo x > /root/grok_probe.txt`
 fails read-only; `curl https://example.com` is refused by the sandbox (403). A

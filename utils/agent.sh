@@ -11,6 +11,7 @@
 #   ./agent.sh          # interactive prompts (where applicable)
 #   ./agent.sh --yes    # non-interactive / auto-confirm
 #   ./agent.sh --grok-only   # add or refresh grok beside an existing Claude Code
+#   ./agent.sh --codex-only  # update Codex to @latest and its model catalog only
 #
 
 set -euo pipefail
@@ -18,6 +19,7 @@ set -euo pipefail
 SCRIPT_NAME="$(basename "${BASH_SOURCE[0]}")"
 AUTO_YES=false
 GROK_ONLY=false
+CODEX_ONLY=false
 INSTALL_DIR="${AGENT_INSTALL_DIR:-$HOME}"
 NVM_VERSION="${NVM_VERSION:-v0.40.3}"
 NODE_VERSION="${NODE_VERSION:-22}"
@@ -43,11 +45,13 @@ print_error()   { echo -e "${RED}[ERROR]${NC} $1"; }
 
 usage() {
     cat <<EOF
-Usage: $SCRIPT_NAME [--yes|-y] [--grok-only] [--help|-h]
+Usage: $SCRIPT_NAME [--yes|-y] [--grok-only|--codex-only] [--help|-h]
 
 Installs nvm/Node.js (if needed), Codex CLI, Claude Code and grok for AMD LLM Gateway.
 --grok-only adds or refreshes only grok (a LiteLLM venv, its config and launcher) where
 Claude Code is already installed.
+--codex-only updates only Codex to @latest and regenerates ~/.codex/model_catalog.json
+from the new binary; it leaves Claude Code, configs, profiles and launchers as they are.
 
 Environment variables:
   AGENT_INSTALL_DIR   npm install root (default: \$HOME)
@@ -63,11 +67,15 @@ parse_args() {
         case "$1" in
             --yes|-y) AUTO_YES=true ;;
             --grok-only) GROK_ONLY=true ;;
+            --codex-only) CODEX_ONLY=true ;;
             --help|-h) usage; exit 0 ;;
             *) print_error "Unknown option: $1"; usage; exit 1 ;;
         esac
         shift
     done
+    if $GROK_ONLY && $CODEX_ONLY; then
+        print_error "--grok-only and --codex-only are exclusive"; exit 1
+    fi
 }
 
 prompt_user() {
@@ -225,6 +233,23 @@ install_packages() {
     fi
 
     print_success "Packages installed under ${INSTALL_DIR}/node_modules"
+}
+
+# --codex-only: the catalog is extracted from the binary, so it is refreshed with it.
+# Running codex processes keep their old binary until they restart.
+update_codex() {
+    ensure_node
+    setup_npm_project
+    local codex_bin="${INSTALL_DIR}/node_modules/.bin/codex" before
+    before="$("$codex_bin" --version 2>/dev/null || echo none)"
+    print_info "Updating @openai/codex (now: ${before})..."
+    npm install --no-fund --no-audit @openai/codex@latest
+    mkdir -p "$HOME/.codex"
+    setup_codex_model_catalog
+    print_success "Codex: ${before} -> $("$codex_bin" --version)"
+    if [[ ! -x "$HOME/.local/bin/codex" ]]; then
+        print_warning "No ~/.local/bin/codex launcher; run $SCRIPT_NAME without --codex-only."
+    fi
 }
 
 setup_codex_model_catalog() {
@@ -828,6 +853,10 @@ main() {
         setup_grok
         return
     fi
+    if $CODEX_ONLY; then
+        update_codex
+        return
+    fi
     print_banner
 
     print_info "Install directory: ${INSTALL_DIR}"
@@ -851,5 +880,7 @@ main() {
     print_summary
 }
 
-main "$@"
-
+# Sourcing defines the functions without installing anything.
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    main "$@"
+fi

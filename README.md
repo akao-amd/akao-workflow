@@ -386,7 +386,8 @@ calls, so `grok` starts in auto mode with Claude Code's sandbox (bubblewrap and 
 `agent.sh` installs): plain commands run unprompted, writing only in the working folders and
 reaching only the domains in `~/.local/share/grok-proxy/settings.json` (PyPI by default, not
 GitHub). Package downloads and anything outside the sandbox still ask.
-Add it to an existing install with `agent.sh --grok-only`;
+Add it to an existing install with `agent.sh --grok-only`. `agent.sh --codex-only` updates
+Codex to the latest release and regenerates its model catalog, touching nothing else;
 init skips `agent.sh` where `claude` exists. Supply the key under the
 [credential rules](CLAUDE.md#credentials).
 `utils/controller/Dockerfile` provides an Ubuntu 24.04 image with these tools
