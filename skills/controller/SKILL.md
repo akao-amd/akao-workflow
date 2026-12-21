@@ -302,11 +302,15 @@ Engineers develop or review for you on the console
   too with `akao open --session`. Retire the team with `kill-session` after collecting
   its files and stopping its servers.
 - **Launch: check, don't over-specify.** Use the default model unless the user names
-  one; a pinned name once failed at the gateway (ww49 opt_weekend 013). Grant writable
+  one; a pinned name once failed at the gateway (ww49 opt_weekend 013). Codex engineers
+  default to gpt-6.2-sol (user, 12-21): `codex --profile gpt62sol -c allow_login_shell=false`;
+  `-m gpt-6.2-sol` alone still reaches the 6.1 deployment. Grant writable
   directories up front, the team dir plus the engineer's worktrees, so no write waits on
   an approval prompt (a reviewer stalled repeatedly in ww50). A new session inherits the
-  tmux server's environment, which can be stale (ww48 096): check that the needed
-  variable *names* are set before launch; never put values on a command line. Record
+  tmux server's environment, which can be stale (ww48 096): a name being set is not
+  enough: compare `tmux show-environment -g AMD_LLM_API_KEY` with your own value by length
+  or equality, never by printing it (ww52 yer 004: a 17-character placeholder from
+  `~/.bashrc` caused 401s). Never put values on a command line. Record
   the launch command.
 - **The opening message** names `$AKAO_REPO_ROOT/CLAUDE.md`, the engineer role, the
   brief path and the ping target. An ACK naming the brief version, model and working
