@@ -1,7 +1,8 @@
 """A tmux stand-in for the controller scripts' tests.
 
 Installed as `tmux` on PATH. State is JSON in $FAKE_TMUX_STATE:
-  {"running": bool, "global": {NAME: value}, "sessions": {name: {"env": {}, "windows": []}},
+  {"running": bool, "global": {NAME: value or null for removed},
+   "sessions": {name: {"env": {}, "windows": []}},
    "captures": {target: [screen, screen, ...]}}
 capture-pane pops the target's next screen (the last one repeats). Every call's argv is
 appended as one JSON line to $FAKE_TMUX_LOG.
@@ -51,7 +52,7 @@ def main(argv):
         if name not in env:
             print(f"unknown variable: {name}", file=sys.stderr)
             return 1
-        print(f"{name}={env[name]}")
+        print(f"-{name}" if env[name] is None else f"{name}={env[name]}")  # None: removed
     elif cmd == "has-session":
         return 0 if session(opt("-t"))[1] is not None else 1
     elif cmd == "list-windows":

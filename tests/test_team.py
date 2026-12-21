@@ -74,7 +74,7 @@ class TeamTests(unittest.TestCase):
         self.assertIn("#1 third: ACK", (self.team / "inbox/pings.log").read_text())
 
     def test_init_rejects_reserved_and_path_names(self):
-        for bad in ("inbox", "../x", "a/b", ".hidden"):
+        for bad in ("inbox", "../x", "a/b", ".hidden", "BOARD.md", "BRIEF.md", "launch.log"):
             self.run_team("init", self.team, bad, ok=False)
             self.assertFalse((self.team / "inbox/pings.log").exists())
 
@@ -116,6 +116,14 @@ class TeamTests(unittest.TestCase):
         self.assertNotIn("#2 codex", out)
         self.assertIn("unacknowledged: 1 (#3)", out)
         self.assertEqual((self.team / "inbox/acked").read_text().split(), ["1", "2"])
+
+    def test_ack_stores_canonical_numbers(self):
+        self.init()
+        self.run_team("ping", self.team, "opus", "ACK")
+        self.run_team("ack", self.team, "01")
+        self.run_team("ack", self.team, "#001")
+        self.assertEqual((self.team / "inbox/acked").read_text().split(), ["1"])
+        self.assertIn("unacknowledged: 0", self.run_team("inbox", self.team).stdout)
 
     def test_ack_rejects_unknown_numbers_without_writing(self):
         self.init()
@@ -179,6 +187,50 @@ class TeamTests(unittest.TestCase):
         p = self.launch("--force-key")
         self.assert_no_key(p)
         self.assertEqual(len(self.tmux_calls("new-window")), 1)
+
+    def test_launch_refuses_a_key_removed_in_tmux(self):
+        self.init()
+        self.set_tmux(global_env={"AMD_LLM_API_KEY": KEY},
+                      sessions={"ctl-alpha": {"env": {"AMD_LLM_API_KEY": None}, "windows": []}})
+        p = self.launch(ok=False)
+        self.assertIn("session ctl-alpha environment does not pass AMD_LLM_API_KEY on (removed", p.stderr)
+        self.set_tmux(global_env={"AMD_LLM_API_KEY": None})
+        p = self.launch(ok=False)
+        self.assertIn("global environment does not pass AMD_LLM_API_KEY on (removed", p.stderr)
+        self.assertEqual(self.tmux_calls("new-session") + self.tmux_calls("new-window"), [])
+
+    def test_launch_refuses_agent_sh_placeholders(self):
+        self.init()
+        placeholder = "your-api-key-here"
+        self.set_tmux(global_env={"AMD_LLM_API_KEY": placeholder})
+        for force in ((), ("--force-key",)):
+            p = self.launch(*force, ok=False, env={"AMD_LLM_API_KEY": placeholder})
+            self.assertIn("placeholder", p.stderr)
+            self.assertNotIn(placeholder, p.stdout + p.stderr)
+        self.set_tmux(running=False)
+        self.launch(ok=False, env={"AMD_LLM_API_KEY": placeholder})
+        self.set_tmux(global_env={"AMD_LLM_API_KEY": placeholder})
+        p = self.launch(ok=False)
+        self.assertIn("tmux global AMD_LLM_API_KEY is agent.sh's placeholder", p.stderr)
+        self.assertEqual(self.tmux_calls("new-session"), [])
+
+    def test_launch_checks_raw_arguments_for_the_key(self):
+        self.init()
+        odd = "sk-$HOME`x`'q\"z"
+        self.set_tmux(global_env={"AMD_LLM_API_KEY": odd})
+        p = self.run_team("launch", self.team, "opus", self.work, "--", "env", f"K={odd}", "codex",
+                          ok=False, env={"AMD_LLM_API_KEY": odd})
+        self.assertIn("contains the key's value", p.stderr)
+        self.assertEqual(self.tmux_calls("new-session"), [])
+        log = (self.team / "launch.log")
+        self.assertFalse(log.exists() and "K=" in log.read_text())
+
+    def test_launch_refuses_an_unusable_log_before_any_window(self):
+        self.init()
+        (self.team / "launch.log").mkdir()
+        p = self.launch(ok=False)
+        self.assertIn("launch.log is not a file", p.stderr)
+        self.assertEqual(self.tmux_calls("new-session") + self.tmux_calls("new-window"), [])
 
     def test_launch_without_a_tmux_server_relies_on_this_shells_environment(self):
         self.init()

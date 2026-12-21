@@ -23,7 +23,9 @@ set -euo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 SELF="$HERE/$(basename "${BASH_SOURCE[0]}")"
-RESERVED=" brief requests results reviews questions inbox bin "
+RESERVED=" brief requests results reviews questions inbox bin BRIEF.md BOARD.md launch.log "
+# Values agent.sh writes before a real key is supplied.
+PLACEHOLDERS=" your-api-key-here "
 
 die() { echo "team.sh: $*" >&2; exit 1; }
 usage() { sed -n '2,20p' "$SELF" | sed 's/^# \{0,1\}//' >&2; exit 2; }
@@ -36,7 +38,7 @@ team_dir() {
 
 check_name() {
     [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "'$1' is not a plain name (letters, digits, . _ -)"
-    [[ $RESERVED != *" $1 "* ]] || die "'$1' is a team directory name, not an engineer"
+    [[ $RESERVED != *" $1 "* ]] || die "'$1' is a team record name, not an engineer"
 }
 
 # Run "$@" holding the inbox lock.
@@ -53,7 +55,10 @@ cmd_init() {
     local t=$1; shift
     mkdir -p "$t"
     t=$(team_dir "$t")
-    for e in "$@"; do check_name "$e"; done
+    for e in "$@"; do
+        check_name "$e"
+        [ ! -e "$t/$e" ] || [ -d "$t/$e" ] || die "$t/$e exists and is not a directory"
+    done
     mkdir -p "$t"/{brief,requests,results,reviews,questions,inbox,bin}
     touch "$t/inbox/pings.log" "$t/inbox/acked"
     local e
@@ -127,10 +132,11 @@ append_acks() {
     local seq; seq=$(cat "$t/inbox/seq" 2>/dev/null || echo 0)
     for n in "$@"; do
         n=${n#\#}
-        [[ $n =~ ^[0-9]+$ ]] && [ "$n" -ge 1 ] && [ "$n" -le "$seq" ] || die "no message #$n"
+        [[ $n =~ ^[0-9]{1,9}$ ]] && [ $((10#$n)) -ge 1 ] && [ $((10#$n)) -le "$seq" ] ||
+            die "no message #$n"
     done
     for n in "$@"; do
-        n=${n#\#}
+        n=$((10#${n#\#}))
         grep -qx "$n" "$t/inbox/acked" || echo "$n" >>"$t/inbox/acked"
         echo "acked #$n"
     done
@@ -142,29 +148,46 @@ cmd_ack() {
     locked "$t" append_acks "$t" "$@"
 }
 
-# Print the value of NAME in tmux's global (-g) or a session's (-t <s>) environment; status 1
-# when it is unset there.
+# Print AMD_LLM_API_KEY's value in tmux's global (-g) or a session's (-t <s>) environment.
+# Status 1: not set there; 2: explicitly removed there (`-AMD_LLM_API_KEY`), which hides
+# the global value from that session's new windows.
 tmux_env() {
     local out
     out=$(tmux show-environment "$@" AMD_LLM_API_KEY 2>/dev/null) || return 1
+    [ "$out" != "-AMD_LLM_API_KEY" ] || return 2
     [[ $out == AMD_LLM_API_KEY=* ]] || return 1
     printf '%s' "${out#AMD_LLM_API_KEY=}"
 }
 
+placeholder() { [[ $PLACEHOLDERS == *" $1 "* ]]; }
+
 same() { [ "$(printf '%s' "$1" | sha256sum)" = "$(printf '%s' "$2" | sha256sum)" ]; }
 
 check_key() {
-    local session=$1 ours=${AMD_LLM_API_KEY:-} theirs where flag
+    local session=$1 ours=${AMD_LLM_API_KEY:-} theirs="" where="global" flag="-g" rc=1
     [ -n "$ours" ] || die "AMD_LLM_API_KEY is not set in this shell; export it first"
+    ! placeholder "$ours" || die "this shell's AMD_LLM_API_KEY is agent.sh's placeholder, not a key"
     if ! tmux list-sessions >/dev/null 2>&1; then
         echo "key: no tmux server yet; the new one inherits this shell's environment"
         return 0
     fi
-    where="global" flag="-g"
-    theirs=$(tmux_env -g) || theirs=""
-    if tmux has-session -t "=$session" 2>/dev/null && tmux_env -t "$session" >/dev/null; then
-        where="session $session" flag="-t $session"
-        theirs=$(tmux_env -t "$session")
+    if tmux has-session -t "=$session" 2>/dev/null; then
+        theirs=$(tmux_env -t "$session") && rc=0 || rc=$?
+        [ "$rc" = 1 ] || { where="session $session"; flag="-t $session"; }
+    fi
+    if [ "$rc" = 1 ]; then
+        theirs=$(tmux_env -g) && rc=0 || rc=$?
+    fi
+    if [ "$rc" != 0 ]; then
+        echo "team.sh: tmux $where environment does not pass AMD_LLM_API_KEY on" \
+             "($([ "$rc" = 2 ] && echo removed || echo unset) there); a new window would have none." >&2
+        echo "  fix: tmux set-environment $flag AMD_LLM_API_KEY \"\$AMD_LLM_API_KEY\" (or --force-key)" >&2
+        return 1
+    fi
+    if placeholder "$theirs"; then
+        echo "team.sh: tmux $where AMD_LLM_API_KEY is agent.sh's placeholder, not a key." >&2
+        echo "  fix: tmux set-environment $flag AMD_LLM_API_KEY \"\$AMD_LLM_API_KEY\" (or --force-key)" >&2
+        return 1
     fi
     if same "$ours" "$theirs"; then
         echo "key: tmux $where AMD_LLM_API_KEY matches this shell's (${#ours} chars)"
@@ -199,10 +222,14 @@ cmd_launch() {
         session="$controller-$team"
     fi
     local cmd="" a
-    for a in "$@"; do cmd+="${cmd:+ }$(printf '%q' "$a")"; done
-    if [ -n "${AMD_LLM_API_KEY:-}" ] && [[ $cmd == *"$AMD_LLM_API_KEY"* ]]; then
-        die "the agent command contains the key's value; agents read it from the environment"
-    fi
+    for a in "$@"; do  # the raw arguments: quoting would disguise the value
+        if [ -n "${AMD_LLM_API_KEY:-}" ] && [[ $a == *"$AMD_LLM_API_KEY"* ]]; then
+            die "the agent command contains the key's value; agents read it from the environment"
+        fi
+        cmd+="${cmd:+ }$(printf '%q' "$a")"
+    done
+    [ ! -e "$t/launch.log" ] || [ -f "$t/launch.log" ] || die "$t/launch.log is not a file"
+    touch "$t/launch.log" 2>/dev/null || die "cannot write $t/launch.log"
     check_key "$session" || [ "$force" = 1 ] || exit 1
 
     local full="$cmd; exec bash"
