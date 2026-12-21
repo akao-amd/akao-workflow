@@ -37,6 +37,11 @@ case $root in
 *) echo "artifact root $root is not absolute" >&2; exit 1 ;;
 esac
 [ -d "$root" ] || { echo "artifact root $root is not a directory" >&2; exit 1; }
+# Lock the directory's open file description across scan, number check and mkdir.
+# Python exits, but bash retains fd 9 and its lock until this script exits. No lock
+# file is created, including on previews. Python is already a worker prerequisite.
+exec 9<"$root"
+python3 -I -c 'import fcntl; fcntl.flock(9, fcntl.LOCK_EX)'
 n=$1
 if [ -z "$n" ]; then
     last=0
@@ -110,7 +115,8 @@ pub fn run(state: &state::State, r: &Runner, opts: &Options) -> Result<()> {
     };
     // Probe the path without changes; reject an occupied number and return this path for
     // dry runs.  On creation, recheck the same number immediately before mkdir.
-    // This is best-effort against concurrent controllers; normally one drives each worker.
+    // Both executions lock the worker root. The preview is not a reservation: a
+    // concurrent task can take its number before creation, which then rejects it.
     let dir = r
         .query(&exec(&number, false, false, true))
         .with_context(|| format!("cannot read {container}'s artifact root on {}", host.nick))?;

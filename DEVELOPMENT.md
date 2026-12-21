@@ -263,8 +263,10 @@ source basename inside the destination directory (`cp -a` semantics).
 ### task.rs, open.rs, rm.rs — worker lifecycle
 
 These commands use `docker -H ssh://<nick>` without changing the current
-context. `task` checks numbering next to `mkdir`; this is best-effort, without
-a lock, because one controller drives a worker.
+context. `task` locks the worker-root directory while checking a number and
+creating its directory. Bash keeps fd 9 open; Python's fcntl lock on that shared
+open file description remains until the script exits. The separate preview is
+not a reservation, so creation rejects a number taken since preview.
 
 `open::window_command` builds one `tmux new-window` command and passes
 `AKAO_CONFIG_ROOT`; `$AKAO_REPO_ROOT` remains for expansion in the worker shell.

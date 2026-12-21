@@ -311,7 +311,10 @@ akao rm h13-16 base1021_pd                                     # stop and remove
 `<root>/<NNNN>_<desc>`. The root is the container's `AKAO_ARTIFACT_ROOT`, or its
 working directory if that lies under `/<year>/`. The number is one greater than
 the highest four-digit number there (`0001` if none), unless `--number` selects
-0001–9999. A number already used in the root is rejected. `--brief` copies a
+0001–9999. The number check and creation hold an exclusive worker-root lock;
+an already-used number is rejected even for simultaneous different descriptions.
+The preview is not a reservation: retry if another task takes its candidate before
+creation. `--brief` copies a
 console file into the directory as `BRIEF.md`. The final output line is
 `task dir <path>`; `--dry-run` previews the operation.
 

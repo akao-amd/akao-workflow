@@ -173,6 +173,22 @@ fn concurrent_identical_explicit_tasks_cannot_share_or_overwrite_the_directory()
 #[test]
 fn concurrent_tasks_with_different_descriptions_preserve_each_successful_brief() {
     let s = sandbox("task-concurrent-descriptions");
+    // Hold mkdir until the other description reaches it, or a bounded deadline.
+    // Without the lock both checks pass before either directory exists, so both
+    // creations deterministically succeed; with the lock only one reaches mkdir.
+    s.exe(
+        "bin/mkdir",
+        r#"#!/usr/bin/python3 -I
+import os, pathlib, sys, time
+root=pathlib.Path(os.environ['FAKE_ROOT'])
+desc=pathlib.Path(sys.argv[1]).name.split('_',1)[1]
+(root/('mkdir-ready-'+desc)).touch()
+deadline=time.monotonic()+1
+while len(list(root.glob('mkdir-ready-*'))) < 2 and time.monotonic() < deadline:
+    time.sleep(0.01)
+os.execv('/bin/mkdir', ['/bin/mkdir', *sys.argv[1:]])
+"#,
+    );
     let mut children = Vec::new();
     for (desc, body) in [("first", "first brief\n"), ("second", "second brief\n")] {
         let brief = s.path(&format!("{desc}.md"));
@@ -212,7 +228,7 @@ fn concurrent_tasks_with_different_descriptions_preserve_each_successful_brief()
             assert!(!dir.exists());
         }
     }
-    // Different descriptions can both win under the accepted best-effort numbering policy.
-    assert!((1..=2).contains(&successes));
+    // The root lock covers the number check and mkdir, even for different descriptions.
+    assert_eq!(successes, 1);
     assert_eq!(fs::read_dir(s.path("worker")).unwrap().count(), successes);
 }
