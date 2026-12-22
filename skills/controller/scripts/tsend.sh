@@ -34,7 +34,9 @@ else
 fi
 [[ -n ${text//[[:space:]]/} ]] || die "empty message" 2
 
-capture() { tmux capture-pane -p -t "$target"; }
+# Claude Code draws its empty input row as `❯` + U+00A0 (12-22), which [[:space:]] misses:
+# read no-break spaces as spaces, or an echoed `❯ message` above it looks like the bottom row.
+capture() { tmux capture-pane -p -t "$target" | sed 's/\xc2\xa0/ /g'; }
 tail_lines() { grep -v '^[[:space:]]*$' <<<"$1" | tail -n "${TSEND_TAIL:-15}" || true; }
 PASTED='\[Pasted (Content|text)'
 # Prompts of Claude Code and Codex that wait for a decision; a numbered menu with a cursor.

@@ -38,6 +38,9 @@ CODEX_SPINNER = "› task\n◦ Working (40s • esc to interrupt)\n\n" + RULE + 
 CLAUDE_BUSY = ("> earlier request\n⏺ Working\n✢ Scampering… (4m 32s · ↓ 24.1k tokens)\n"
                "❯ queued: please also check X\n" + RULE + "❯ \n" + RULE +
                "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt\n")
+# Claude Code 12-22: the empty row is `❯` + U+00A0, and the sent brief is echoed above it.
+CLAUDE_BUSY_NBSP = ("❯ You are a worker agent in container akao_pr47.\n● Reading\n" + RULE + "❯\u00a0\n" + RULE +
+                    "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt\n")
 
 
 class TsendTests(unittest.TestCase):
@@ -122,7 +125,8 @@ class TsendTests(unittest.TestCase):
 
     def test_echoed_and_queued_messages_above_the_input_row_are_not_drafts(self):
         for screen, key in ((CODEX_BUSY, "Tab"), (CODEX_WORKING, "Tab"), (CODEX_SPINNER, "Tab"),
-                            (CODEX_IDLE, "C-m"), (CODEX_IDLE_TALKY, "C-m"), (CLAUDE_BUSY, "C-m")):
+                            (CODEX_IDLE, "C-m"), (CODEX_IDLE_TALKY, "C-m"), (CLAUDE_BUSY, "C-m"),
+                            (CLAUDE_BUSY_NBSP, "C-m")):
             self.log.unlink(missing_ok=True)
             self.screens(screen)
             p = self.tsend(":w1", "brief v2")
@@ -130,7 +134,8 @@ class TsendTests(unittest.TestCase):
             self.assertEqual("(queued" in p.stdout, key == "Tab")
         # A real draft in the bottom row is still refused, busy or not.
         for screen in (CODEX_BUSY.replace("› Ask Codex to do anything", "› half typed"),
-                       CLAUDE_BUSY.replace("❯ \n", "❯ half typed\n")):
+                       CLAUDE_BUSY.replace("❯ \n", "❯ half typed\n"),
+                       CLAUDE_BUSY_NBSP.replace("❯\u00a0\n", "❯\u00a0half typed\n")):
             self.log.unlink(missing_ok=True)
             self.screens(screen)
             self.assertIn("draft", self.tsend(":w1", "hello", code=3).stderr)
