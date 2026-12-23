@@ -1,0 +1,122 @@
+# Stack base1222 (12-22), sync-gpt-oss MI450/1222_for_customer (online part), TP2EP2 only, PLUS the gfx1250 Lamport
+# custom all-reduce workaround (AITER_CUSTOM_AR_LAMPORT_RMS_MAX_SIZE=0, below).  Self-contained: the environment is
+# base1221.flags' [common] + [ep2] (+ [short] at 32k/128k, + [long_context] at 128k/1M), not base1130_v3's chain.
+#
+# Image rocm/sgl-dev:v1.0.1-rocm101-mi45x-20261220 (sha256:1bb01d4c8e49...).  Trees, both branch base1222 on the forks:
+#   SGLang akao-amd/sglang e136f95bda = base1221 213f775b28 + 6cb5daf609 (#57228, TP2/EP2 FP8 online quant of bf16
+#          gpt-oss; only the offline bf16 model needs it) + e136f95bda (restores benchmark/offline_throughput.py).
+#   AITER  akao-amd/aiter c0df11894f (= base1221).
+#   Build as the recipe: venv copied from the image's /opt/venv; AITER ENABLE_CK=0 for gfx1250; SGLang ROCm AOT
+#   kernels.  sgl_kernel must import from the venv's own build, not an image copy (d21-09 12-23: a plain
+#   site-packages/sgl_kernel shadowed the built egg in a hand-made venv).
+#
+# Measured (no workaround), recipe 12-22, h13-14 (1625 W): all 10 server starts ready in 145-460 s, GSM8K >= 0.93.
+# d21-09 12-23 (1400 W cap, 96 CU, no BKC), stock base1222 TP2EP2, ITL = TPOT at full batch, three fresh servers each:
+#   32k c168: 15.04 / 15.06 / 15.07 ms (11,152-11,170 tok/s);  1M c8: 16.87 / 16.90 / 16.85 ms (473-475 tok/s);
+#   GSM8K 0.956-0.961; outputs byte-identical across the three runs.
+#
+# Workaround (user 12-23: base1222 with the workaround added).  AITER's gfx1250 Lamport all-reduce launches an uncapped
+# grid (3072x2880 bf16: 1080x512 threads = 17,280 wave32 waves vs 6,144 resident per 96-CU partition) whose blocks spin
+# for the peer; a first-use code-object load on the same device then never completes and the server deadlocks at
+# startup or, rarely, while serving.  d21-09 12-23: the standalone trigger hung on all four cards (two-shot 3072x2880
+# and one-shot 1536), and the same trigger with this variable passed every time.  0 turns every Lamport op off
+# (fused AR+RMSNorm and plain Lamport AR); SGLang's SGLANG_GFX1250_LAMPORT_AR_RMS=1 path then declines
+# (should_lamport_ar_rms reads the cap) and the non-Lamport custom AR / fusion serves.  Must be equal on every rank.
+# AITER_CUSTOM_AR_DISABLE_LAMPORT has no effect on gfx1250.  Serving cost of the workaround: not yet measured.
+# Drop it (AITER_CUSTOM_AR_LAMPORT_RMS_MAX_SIZE = false in a child) once AITER caps the grid.
+#
+# Recipe vs profile: the recipe also unsets several names (make_plan CLEAR_ENV).  The image sets
+# SGLANG_ALLOW_OVERWRITE_LONGER_CONTEXT_LEN, which the recipe unsets at 32k; it only allows a --context-length above the
+# model's, and 32k sets none, so it is inert.  For exact parity: env -u SGLANG_ALLOW_OVERWRITE_LONGER_CONTEXT_LEN oaka run.
+# MegaMoE stays off (SGLANG_GPT_OSS_MEGAMOE=0).  The recipe's offline bf16 points (--quantization fp8) are not here.
+
+description = "gpt-oss-120b base1222 TP2EP2 (sync-gpt-oss 1222_for_customer online) + Lamport AR workaround (MAX_SIZE=0)"
+arch = ["gfx1250"]
+model = "/model/gpt-oss-120b-w-mxfp4-a-fp8"
+tp = 2
+
+[env]
+AITER_CUSTOM_AR_LAMPORT_RMS_MAX_SIZE = "0"   # the workaround (see above)
+# base1221.flags [common]
+AITER_UA_PRIMARY_DECODE_SPLIT = "1"
+ENABLE_CK = "0"
+SPT_NOENV = "1"
+SGLANG_USE_AITER = "1"
+SGLANG_GFX1250_W4A8_BACKEND = "triton"
+SGLANG_GFX1250_W4A8_KERNEL_GATHER = "0"
+SGLANG_GFX1250_W4A8_FLYDSL = "1"
+SGLANG_GFX1250_W4A8_FLYDSL_MIN_TOKENS = "384"
+SGLANG_GFX1250_W4A8_FUSED_GATHER_QUANT = "1"
+SGLANG_GFX1250_W4A8_BYPASS_TOPK = "1"
+SGLANG_AITER_HONOR_EXPLICIT_MEM_FRACTION = "1"
+SGLANG_ENABLE_SHARDED_GREEDY_DECODE = "1"
+SGLANG_ENABLE_AITER_FP8_PREFILL_Q = "1"
+AITER_TRITON_USE_HERD = "0"
+AITER_32K_MOE_UP_ROW_TILES = "1"
+SGLANG_GFX1250_LAMPORT_AR_RMS = "1"
+SGLANG_FUSED_ROPE_KV_TILED_DECODE_MIN_T = "84"
+AITER_GPT_OSS_SPARSE_FC1_WMMA = "1"
+AITER_GPT_OSS_SPARSE_FC1_EPILOGUE = "1"
+SGLANG_GFX1250_W4A8_ZERO_PAD_FC1 = "1"
+SGLANG_GFX1250_W4A8_ZERO_PAD_FC2_K = "1"
+AITER_GPT_OSS_MOE_GENERAL = "1"
+SGLANG_GFX1250_W4A8_ZERO_PAD_GENERAL = "1"
+AITER_GPT_OSS_FC1_WEIGHT_N_BOUND = "1"
+AITER_GPT_OSS_FC1_EPILOGUE_ROW8 = "1"
+SGLANG_GPT_OSS_MEGAMOE = "0"
+# base1221.flags [ep2] (overrides [common]'s 0s)
+SGLANG_GFX1250_W4A8_EP_GLUON = "1"
+AITER_GPT_OSS_FUSED_ROUTING = "1"
+SGLANG_GFX1250_W4A8_EP_DECODE_TILES = "1"
+
+[args]
+trust-remote-code = true
+ep-size = 2
+max-running-requests = 128
+mem-fraction-static = 0.9
+attention-backend = "aiter"
+page-size = 64
+chunked-prefill-size = 16384
+max-prefill-tokens = 16384
+disable-radix-cache = true
+cuda-graph-backend-prefill = "breakable"
+kv-cache-dtype = "fp8_e4m3"
+enable-aiter-allreduce-fusion = true
+disable-aiter-allreduce-fusion-in-prefill = true
+
+# Shape parts, composed by the served variants below (recipe make_plan.py).
+[variant.short]
+description = "base1221.flags [short]: dense FP8 qkv/o_proj and FP8 attention output (32k, 128k)"
+[variant.short.env]
+SGLANG_GFX1250_GPT_OSS_DENSE_FP8 = "1"
+SGLANG_GFX1250_GPT_OSS_DENSE_FP8_O_PROJ = "1"
+SGLANG_GFX1250_ATTN_FP8_OUT = "1"
+SGLANG_GFX1250_ATTN_FP8_OUT_SHIFT = "4,5,5,5,4,4,4,4,4,4,4,4,3,4,3,3,3,3,3,3,3,3,2,3,3,2,2,3,2,2,2,2,2,3,2,2"
+
+[variant.long_context]
+description = "base1221.flags [long_context] (128k, 1M)"
+[variant.long_context.env]
+SGLANG_ALLOW_OVERWRITE_LONGER_CONTEXT_LEN = "1"
+
+# The recipe's three TP2EP2 points (names as its suite: tp2ep2-gluon-<shape>).
+[variant.tp2ep2-gluon-32k]
+description = "gpt-oss-120b base1222 TP2EP2 32k (ISL 32768 / OSL 1024 / c168) + Lamport workaround"
+from = ["short"]
+[variant.tp2ep2-gluon-32k.args]
+max-running-requests = 192
+enable-mixed-chunk = true
+
+[variant.tp2ep2-gluon-128k]
+description = "gpt-oss-120b base1222 TP2EP2 128k (ISL 131072 / OSL 1024 / c44) + Lamport workaround"
+from = ["short", "long_context"]
+[variant.tp2ep2-gluon-128k.args]
+enable-mixed-chunk = true
+context-length = 132096
+
+# Dense FP8 and FP8 attention output off at 1M, as the recipe.
+[variant.tp2ep2-gluon-1m]
+description = "gpt-oss-120b base1222 TP2EP2 1M (ISL 1048576 / OSL 256 / c8, YaRN 257) + Lamport workaround"
+from = ["long_context"]
+[variant.tp2ep2-gluon-1m.args]
+context-length = 1052672
+json-model-override-args = '{"max_position_embeddings":1052672,"rope_scaling":{"rope_type":"yarn","factor":257.0,"original_max_position_embeddings":4096,"beta_fast":32.0,"beta_slow":1.0,"truncate":false}}'
