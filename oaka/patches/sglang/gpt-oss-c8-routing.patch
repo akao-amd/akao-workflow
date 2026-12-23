@@ -1,0 +1,96 @@
+From 38d341c61b09a81b51955279282e553c02dcadfd Mon Sep 17 00:00:00 2001
+From: Alan Kao <akao@amd.com>
+Date: Wed, 23 Dec 2026 11:02:47 +0000
+Subject: [PATCH] Add opt-in small-batch GPT-OSS expert-parallel routing
+
+---
+ .../fused_moe_triton/aiter_mxfp4_w4a8_moe.py  |  9 +++-
+ .../moe/fused_moe_triton/b3_c8_routing.py     | 49 +++++++++++++++++++
+ 2 files changed, 56 insertions(+), 2 deletions(-)
+ create mode 100644 python/sglang/srt/layers/moe/fused_moe_triton/b3_c8_routing.py
+
+diff --git a/python/sglang/srt/layers/moe/fused_moe_triton/aiter_mxfp4_w4a8_moe.py b/python/sglang/srt/layers/moe/fused_moe_triton/aiter_mxfp4_w4a8_moe.py
+index 7ba8893419..71942e552d 100644
+--- a/python/sglang/srt/layers/moe/fused_moe_triton/aiter_mxfp4_w4a8_moe.py
++++ b/python/sglang/srt/layers/moe/fused_moe_triton/aiter_mxfp4_w4a8_moe.py
+@@ -26,6 +26,7 @@ import triton
+ import triton.language as tl
+ 
+ from sglang.srt.environ import envs
++from sglang.srt.layers.moe.fused_moe_triton.b3_c8_routing import top4 as _c8_top4
+ 
+ _TDM_DISABLED = False
+ 
+@@ -217,8 +218,12 @@ def _ep_routing(
+     device = router_logits.device
+ 
+     if renormalize:
+-        vals, topk_ids = torch.topk(router_logits, topk, dim=-1)
+-        topk_weights = torch.softmax(vals.float(), dim=-1)
++        small = _c8_top4(router_logits, topk, expert_map, num_local_experts)
++        if small is None:
++            vals, topk_ids = torch.topk(router_logits, topk, dim=-1)
++            topk_weights = torch.softmax(vals.float(), dim=-1)
++        else:
++            topk_weights, topk_ids = small
+     else:
+         probs = torch.softmax(router_logits.float(), dim=-1)
+         topk_weights, topk_ids = torch.topk(probs, topk, dim=-1)
+diff --git a/python/sglang/srt/layers/moe/fused_moe_triton/b3_c8_routing.py b/python/sglang/srt/layers/moe/fused_moe_triton/b3_c8_routing.py
+new file mode 100644
+index 0000000000..61b472cf96
+--- /dev/null
++++ b/python/sglang/srt/layers/moe/fused_moe_triton/b3_c8_routing.py
+@@ -0,0 +1,49 @@
++# SPDX-License-Identifier: Apache-2.0
++"""Opt-in small GPT-OSS EP routing using the existing AITER top-four producer."""
++import os
++
++
++ENABLED = os.environ.get("AITER_GPT_OSS_C8_FUSED_ROUTING", "0") == "1"
++
++
++def supported(*, enabled, arch, shape, dtype, row_stride, column_stride,
++              topk, local_experts, map_shape, map_dtype, map_contiguous,
++              same_device, device_type):
++    """Metadata-only envelope; the existing 17–256-row route is unaffected."""
++    return (
++        enabled and arch == "gfx1250" and len(shape) == 2
++        and 1 <= shape[0] <= 16 and shape[1] == 128
++        and dtype == "torch.bfloat16" and row_stride >= 128
++        and column_stride == 1 and topk == 4 and local_experts == 64
++        and tuple(map_shape) == (129,) and map_dtype == "torch.int32"
++        and map_contiguous and same_device and device_type == "cuda"
++    )
++
++
++def top4(router_logits, topk, expert_map, num_local_experts):
++    """Return FP32 gates/int32 IDs, or None for the unchanged caller fallback.
++
++    This is called only after the existing fused EP attempt returned None.
++    No value inspection, synchronization or reduction-policy change is added.
++    """
++    if not ENABLED or router_logits.ndim != 2 or not 1 <= router_logits.shape[0] <= 16:
++        return None
++    from aiter.ops.triton.utils._triton.arch_info import get_arch
++
++    if not supported(
++        enabled=ENABLED, arch=get_arch(), shape=tuple(router_logits.shape),
++        dtype=str(router_logits.dtype), row_stride=router_logits.stride(0),
++        column_stride=router_logits.stride(1), topk=topk,
++        local_experts=num_local_experts, map_shape=tuple(expert_map.shape),
++        map_dtype=str(expert_map.dtype), map_contiguous=expert_map.is_contiguous(),
++        same_device=router_logits.device == expert_map.device,
++        device_type=router_logits.device.type,
++    ):
++        return None
++    import torch
++    from aiter.ops.triton.moe.moe_routing.topk import topk as compute_topk
++
++    weights, ids, _ = compute_topk(
++        router_logits, topk, ids_dtype=torch.int32, _gpt_oss_ep=True
++    )
++    return weights, ids
+-- 
+2.43.0
+

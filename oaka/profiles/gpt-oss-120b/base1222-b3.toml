@@ -1,0 +1,22 @@
+# base1222 plus opt-in small-batch GPT-OSS expert-parallel routing.
+# Source: the two-file producer change in SGLang 38d341c61b09a81b51955279282e553c02dcadfd.
+# Apply patches/sglang/gpt-oss-c8-routing.patch with git am to a clean SGLang
+# tree at e136f95bda0e8aba1f42aa5d5a975e712660aa0f. Select the resulting commit
+# through the plan's [stack.sglang], as for other source changes; profiles
+# select server settings, not source revisions. Keep AITER at
+# c0df11894fda657480a3e4272f96c811982f105d. The patch is relative to the library.
+# The producer opts in for 1–16 rows; existing 17–256-row routing and EP sort
+# stay unchanged. No other base1222 environment or argument is overridden.
+description = "gpt-oss-120b base1222 + opt-in small-batch EP routing"
+arch = ["gfx1250"]
+extends = "gpt-oss-120b/base1222"
+
+[env]
+AITER_GPT_OSS_C8_FUSED_ROUTING = "1"
+
+# Expose the parent's shape parts and served variants with their settings intact.
+[variant.short]
+[variant.long_context]
+[variant.tp2ep2-gluon-32k]
+[variant.tp2ep2-gluon-128k]
+[variant.tp2ep2-gluon-1m]

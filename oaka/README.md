@@ -518,6 +518,31 @@ Flag names contain only letters, digits, `-`, `_` and `.`; put values on the
 right of `=`, not inside the name. `arch` and `description` are not inherited
 through profile `extends`.
 
+### base1222 with small-batch EP routing
+
+`gpt-oss-120b/base1222-b3` extends `base1222`, preserving its arguments,
+environment and shape variants, and adds `AITER_GPT_OSS_C8_FUSED_ROUTING=1`.
+It requires the bundled two-file SGLang producer patch; selecting the profile
+alone does not apply source changes. As with base1222, select the source tree
+and revision through the plan's `[stack.sglang]`.
+
+Prepare a clean SGLang worktree at
+`e136f95bda0e8aba1f42aa5d5a975e712660aa0f`. With `OAKA_LIB` pointing to this
+library and `B3_TREE` to that worktree, apply the patch and obtain its revision:
+
+```bash
+git -C "$B3_TREE" am "$OAKA_LIB/patches/sglang/gpt-oss-c8-routing.patch"
+git -C "$B3_TREE" rev-parse HEAD
+```
+
+Set `[stack.sglang].tree` to that worktree and `.commit` to the printed revision;
+keep `[stack.aiter].commit` at
+`c0df11894fda657480a3e4272f96c811982f105d`. `oaka compile` then emits the normal
+stack install and revision verification. The patch opts in for 1–16-row GPT-OSS
+EP routing; the existing 17–256-row route and EP sort remain unchanged. The
+profile exposes `tp2ep2-gluon-32k`, `tp2ep2-gluon-128k` and `tp2ep2-gluon-1m`
+with the parent's settings.
+
 ### Engines
 
 `engine` selects the server command; other profile behavior is shared:
