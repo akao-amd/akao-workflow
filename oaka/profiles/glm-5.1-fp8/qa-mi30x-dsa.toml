@@ -1,0 +1,37 @@
+# GLM-5.1-FP8 (zai-org/GLM-5.1-FP8) at TP8 with the server flags of SGLang's GLM-5.1 QA test, the
+# model that test is written for (glm-5.1-mxfp4/qa-mi30x-dsa-tp8 is the MXFP4 checkpoint on the same
+# flags; see its header for sources: test/registered/amd/accuracy/mi30x/test_glm51_eval_amd.py, "dsa"
+# ModelConfig, env from nightly-test-amd.yml).  ROCm QA's sglang_acc_glm_5.1_fp8 / glm5 DSA cases
+# (ROCM-37496) run this shape on 8x MI325X (gfx942).
+#
+# Flags: identical to glm-5.1-mxfp4/qa-mi30x-dsa-tp8 (tilelang DSA prefill/decode, chunked prefill
+# 131072, mem 0.80); only the model differs.  arch: gfx942 is the QA test's target (mi30x); gfx950
+# for start-up checks on MI355X (12-24, ROCM-37496 task 0001, dummy weights at TP4).
+#
+# Variant tp4: TP4 for 4-GPU slots; everything else unchanged (start-up/compile checks, not QA's shape).
+
+description = "GLM-5.1-FP8 at TP8 on the GLM-5.1 QA test's flags (tilelang DSA, chunked prefill 131072, mem 0.80)"
+arch = ["gfx942", "gfx950"]
+model = "/model/GLM-5.1-FP8"
+tp = 8
+
+[env]
+SGLANG_USE_AITER = "1"
+SGLANG_MOE_COPY_WEIGHT_VIEWS_BEFORE_H2D = "1"
+SGLANG_ENABLE_ASYNC_ASSERT = "0"
+
+[args]
+trust-remote-code = true
+reasoning-parser = "glm45"
+tool-call-parser = "glm47"
+dsa-prefill-backend = "tilelang"
+dsa-decode-backend = "tilelang"
+chunked-prefill-size = 131072
+mem-fraction-static = 0.80
+model-loader-extra-config = '{"enable_multithread_load": true}'
+watchdog-timeout = 1200
+device = "cuda"
+
+[variant.tp4]
+description = "GLM-5.1-FP8 at TP4 on the GLM-5.1 QA test's flags (QA runs TP8)"
+tp = 4
