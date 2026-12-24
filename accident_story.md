@@ -9,6 +9,16 @@ produced (with their file and section). Newest first within each section.
 
 ## Shared, controller and engineer (CLAUDE.md, skills/controller, skills/engineer)
 
+<a id="modelos-codex-remote"></a>
+### ww52 modelos_research R1: Codex engineers stalled on ssh and Docker
+
+Codex engineers who needed the two GPU nodes or Docker hit their sandbox: it could not resolve
+the hosts, so every lane call became an escalation, and compound calls (`set -e; helper …; cat …`)
+were slow or refused by the automatic reviewer. The controller's ruling told the eval engineer to use
+`docker --context default`, but the console has no Docker daemon: the "Docker 29.5" it had read was a
+node's server seen through the console's current context, so the eval engineer stayed blocked.
+Rule: controller launch, "Remote effects for Codex engineers".
+
 <a id="yer-codex-62"></a>
 ### ww52 yer 010: Codex 6.2 sessions died
 

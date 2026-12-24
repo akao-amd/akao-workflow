@@ -228,6 +228,14 @@ Engineers develop or review for you on the console ([engineer skill](../engineer
   ([ww52](../../accident_story.md#yer-codex-62)). `-m` alone keeps
   the 6.1 URL. Grant writable directories up front, the team dir plus the engineer's
   worktrees, so no write waits on an approval prompt (ww50).
+- **Remote effects for Codex engineers.** Codex's sandbox has no ssh or Docker transport,
+  and each escalation passes an automatic reviewer that rejects compound wrappers. Before
+  the opening message, route such work through one vetted team helper per target (lanes;
+  an eval Docker wrapper pinning its context, names and a disk floor), check that each
+  Docker context you name answers `docker --context <c> version`, and brief: one plain
+  helper call per tool call, escalation citing the ruling, no variant retries after a
+  rejection. Ask the user to pre-allow the helper paths as Codex prefix rules
+  ([ww52](../../accident_story.md#modelos-codex-remote)).
 - **The opening message** names `$AKAO_REPO_ROOT/CLAUDE.md`, the engineer role, the brief
   path and the ping command (`<team dir>/bin/ping.sh <engineer> "<msg>"`); keep it in
   `brief/open_<engineer>.txt` and send it with `tsend.sh -f`. An ACK naming the brief
