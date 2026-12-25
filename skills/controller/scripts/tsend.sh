@@ -43,7 +43,7 @@ PASTED='\[Pasted (Content|text)'
 # The input row of Claude Code (`│ > text │`, `> text` or `❯ text`) and Codex (`› text`), and
 # their empty-input placeholders.
 INPUT='^[[:space:]]*(│[[:space:]]*)?(>|›|❯)([[:space:]](.*[^[:space:]│]))?[[:space:]]*(│)?[[:space:]]*$'
-HINT='^(Try "|Ask Codex to do anything|Implement \{feature\}|Find and fix a bug in @|Write tests for @|Improve documentation in @|Explain this codebase|Summarize recent commits|Run /review on my current changes|Use /skills to list)'
+HINT='^(Try "|Ask Codex to do anything|Implement \{feature\}|Find and fix a bug in @|Write tests for @|Improve documentation in @|Explain this codebase|Summarize recent commits|Run /review on my current changes|Use /skills to list|Press up to edit queued messages)'
 row() {  # print "<mark> <text>" of the bottom input row; status 1 if there is none
     local line found=""
     while IFS= read -r line; do

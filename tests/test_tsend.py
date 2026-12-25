@@ -41,6 +41,11 @@ CLAUDE_BUSY = ("> earlier request\n⏺ Working\n✢ Scampering… (4m 32s · ↓
 # Claude Code 12-22: the empty row is `❯` + U+00A0, and the sent brief is echoed above it.
 CLAUDE_BUSY_NBSP = ("❯ You are a worker agent in container akao_pr47.\n● Reading\n" + RULE + "❯\u00a0\n" + RULE +
                     "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt\n")
+# Claude Code 12-25: with a message already queued, the empty row shows a hint instead.
+CLAUDE_QUEUED_HINT = ("❯ ctl 08:38: thanks, queue done.\n  ⎿  Queued · ctrl+x ctrl+s to send now\n"
+                      "✶ Percolating… (14s · ↓ 1.1k tokens)\n" + RULE +
+                      "❯\u00a0Press up to edit queued messages\n" + RULE +
+                      "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt\n")
 
 
 class TsendTests(unittest.TestCase):
@@ -126,7 +131,7 @@ class TsendTests(unittest.TestCase):
     def test_echoed_and_queued_messages_above_the_input_row_are_not_drafts(self):
         for screen, key in ((CODEX_BUSY, "Tab"), (CODEX_WORKING, "Tab"), (CODEX_SPINNER, "Tab"),
                             (CODEX_IDLE, "C-m"), (CODEX_IDLE_TALKY, "C-m"), (CLAUDE_BUSY, "C-m"),
-                            (CLAUDE_BUSY_NBSP, "C-m")):
+                            (CLAUDE_BUSY_NBSP, "C-m"), (CLAUDE_QUEUED_HINT, "C-m")):
             self.log.unlink(missing_ok=True)
             self.screens(screen)
             p = self.tsend(":w1", "brief v2")
