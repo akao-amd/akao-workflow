@@ -21,7 +21,9 @@ Rule: controller launch, "Remote effects for Codex engineers".
 
 WW52 modelos_new_manager (12-26): a Codex engineer's helper calls to one node failed with "Could not
 resolve hostname" while calls to the other worked. The working node had a live ssh ControlMaster from
-recent calls (ControlPersist 60 s), and the other's had expired. Rule: keep one persistent master per node.
+recent calls (ControlPersist 60 s), and the other's had expired. A persistent master per node did not stop it:
+the root cause was that Codex sometimes ran the helper with a PATH lacking `~/.local/bin`, so Docker's ssh:// used
+/usr/bin/ssh, which knows neither akao's host aliases nor its ControlMasters. Rule: the helper sets PATH itself.
 
 <a id="yer-codex-62"></a>
 ### ww52 yer 010: Codex 6.2 sessions died

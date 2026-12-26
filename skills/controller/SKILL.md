@@ -236,9 +236,9 @@ Engineers develop or review for you on the console ([engineer skill](../engineer
   Docker context you name answers `docker --context <c> version`, and brief: one plain
   helper call per tool call, escalation citing the ruling, no variant retries after a
   rejection. Ask the user to pre-allow the helper paths as Codex prefix rules
-  ([ww52](../../accident_story.md#modelos-codex-remote)). Even escalated, Codex cannot
-  resolve host names: its ssh reaches a node only through a live ControlMaster, so keep
-  one per node open (`ssh -o ControlMaster=yes -o ControlPersist=yes -fN <host>`).
+  ([ww52](../../accident_story.md#modelos-codex-remote)). Codex may run a helper without
+  `~/.local/bin` on PATH, so Docker's ssh misses akao's wrapper (host aliases, ControlMasters)
+  and needs DNS it lacks: a helper exports `PATH=/root/.local/bin:$PATH` itself.
 - **The opening message** names `$AKAO_REPO_ROOT/CLAUDE.md`, the engineer role, the brief
   path and the ping command (`<team dir>/bin/ping.sh <engineer> "<msg>"`); keep it in
   `brief/open_<engineer>.txt` and send it with `tsend.sh -f`. An ACK naming the brief
