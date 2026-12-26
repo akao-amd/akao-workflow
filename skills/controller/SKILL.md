@@ -174,7 +174,8 @@ version. Include:
 - **Held resources and exclusions**: servers, ports, background shells, other workers'
   GPUs, vendor suites on shared GPUs
   ([ww43](../../accident_story.md#ww43-vendor-suite)), core dumps
-  (`ulimit -c 0`, [dump](../../accident_story.md#core-dump)), environment dumps,
+  (`ulimit -c 0` and, for GPU cores, `HSA_DISABLE_COREDUMP_ON_EXCEPTION=1`;
+  [dump](../../accident_story.md#core-dump)), environment dumps,
   and pushes unless the user requested them.
 - **Runtime identity**: imported source paths/hashes and server-process env by
   allowlist. A profile's `NAME = false` omits its export; it does not unset an inherited

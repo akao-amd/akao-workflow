@@ -174,6 +174,10 @@ control; a small effect must exceed A-to-A drift).
 
 A 107 GB core dump filled a disk. Rule: controller "Briefs" (core dumps excluded, `ulimit -c 0`).
 
+WW52 (modelos_new_manager, 12-26): a GPU memory fault wrote a 168 MB GPU core file into a container's `/tmp`.
+The brief said `ulimit -c 0`, but the lane shell's default was unlimited, and ROCr's GPU core dump has its own switch.
+Rule: set `HSA_DISABLE_COREDUMP_ON_EXCEPTION=1` as well, in the launcher rather than in each command.
+
 <a id="token-in-settings"></a>
 ### A token saved in settings.local.json
 
