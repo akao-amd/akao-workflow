@@ -19,6 +19,10 @@ were slow or refused by the automatic reviewer. The controller's ruling told the
 node's server seen through the console's current context, so the eval engineer stayed blocked.
 Rule: controller launch, "Remote effects for Codex engineers".
 
+WW52 modelos_new_manager (12-26): a Codex engineer's helper calls to one node failed with "Could not
+resolve hostname" while calls to the other worked. The working node had a live ssh ControlMaster from
+recent calls (ControlPersist 60 s), and the other's had expired. Rule: keep one persistent master per node.
+
 <a id="yer-codex-62"></a>
 ### ww52 yer 010: Codex 6.2 sessions died
 
