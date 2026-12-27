@@ -205,6 +205,27 @@ class SlugTests(unittest.TestCase):
 
 
 class DocTests(unittest.TestCase):
+    def test_role_inference_reuses_task_authorization(self):
+        instructions = (ROOT / "CLAUDE.md").read_text()
+        roles = instructions.split("## The roles", 1)[1].split("## Where you are", 1)[0]
+        roles = " ".join(roles.split())
+        self.assertNotIn("Otherwise ask the user before doing anything", roles)
+        for phrase in ("coordinate agents identifies a controller", "team record directory",
+                       "role's defaults", "explicit grants", "within your own scope", "through the tools"):
+            self.assertIn(phrase, roles)
+
+    def test_remote_access_guidance_uses_effective_configuration(self):
+        controller = (ROOT / "skills/controller/SKILL.md").read_text()
+        remote = controller.split("- **Remote access and approvals.**", 1)[1].split("\n- **", 1)[0]
+        remote = " ".join(remote.split())
+        self.assertNotIn("Codex's sandbox has no ssh or Docker transport", controller)
+        self.assertNotIn("each escalation passes an automatic reviewer", controller)
+        for phrase in ("granted targets", "network access", "approval reviewer", "effective configuration",
+                       "In ww52", "helper validation errors", "reviewer denial", "actions the task's grants cover",
+                       "Request the user's approval for new helper prefix rules through the tools",
+                       "exact helper paths", "12-26 modelos_new_manager"):
+            self.assertIn(phrase, remote)
+
     def test_relative_links_and_anchors_resolve(self):
         problems = [p for f in tracked_markdown() for p in broken_links(f)]
         self.assertEqual(problems, [], "\n" + "\n".join(problems))

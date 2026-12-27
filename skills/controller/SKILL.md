@@ -229,16 +229,23 @@ Engineers develop or review for you on the console ([engineer skill](../engineer
   ([ww52](../../accident_story.md#yer-codex-62)). `-m` alone keeps
   the 6.1 URL. Grant writable directories up front, the team dir plus the engineer's
   worktrees, so no write waits on an approval prompt (ww50).
-- **Remote effects for Codex engineers.** Codex's sandbox has no ssh or Docker transport,
-  and each escalation passes an automatic reviewer that rejects compound wrappers. Before
-  the opening message, route such work through one vetted team helper per target (lanes;
-  an eval Docker wrapper pinning its context, names and a disk floor), check that each
-  Docker context you name answers `docker --context <c> version`, and brief: one plain
-  helper call per tool call, escalation citing the ruling, no variant retries after a
-  rejection. Ask the user to pre-allow the helper paths as Codex prefix rules
-  ([ww52](../../accident_story.md#modelos-codex-remote)). Codex may run a helper without
-  `~/.local/bin` on PATH, so Docker's ssh misses akao's wrapper (host aliases, ControlMasters)
-  and needs DNS it lacks: a helper exports `PATH=/root/.local/bin:$PATH` itself.
+- **Remote access and approvals.** Name the granted targets and transport in the brief.
+  Prefer vetted helpers that enforce resource and write scope. Configure writable paths,
+  network access and the approval reviewer within grants and execution policy.
+  In ww52, Codex sessions saw SSH/Docker failures and automatic-review refusals of compound
+  wrappers ([ww52](../../accident_story.md#modelos-codex-remote)). Diagnose failures against
+  the effective configuration. Verify each Docker context's host with
+  `docker --context <c> info --format '{{.Name}}'`. Use one plain helper call per tool
+  call when its prefix rule requires that form. Use existing execution rules only for
+  actions the task's grants cover. Request the user's approval for new helper prefix rules
+  through the tools, using exact helper paths. The rules file is console-wide. Request scoped
+  execution approval through the tools only when the effective policy requires it.
+  Brief engineers to distinguish transport failures, helper validation errors and reviewer
+  denials, repair recoverable failures within scope, and continue independent work. After
+  a reviewer denial, have them retain the exact command and reason, ping you, and respect it.
+  Helpers set `PATH=/root/.local/bin:$PATH` themselves so Docker's SSH transport uses akao's
+  wrapper and host configuration. A missing wrapper caused the 12-26 modelos_new_manager
+  hostname-resolution failures.
 - **The opening message** names `$AKAO_REPO_ROOT/CLAUDE.md`, the engineer role, the brief
   path and the ping command (`<team dir>/bin/ping.sh <engineer> "<msg>"`); keep it in
   `brief/open_<engineer>.txt` and send it with `tsend.sh -f`. An ACK naming the brief

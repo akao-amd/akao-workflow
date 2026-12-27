@@ -12,12 +12,13 @@ produced (with their file and section). Newest first within each section.
 <a id="modelos-codex-remote"></a>
 ### ww52 modelos_research R1: Codex engineers stalled on ssh and Docker
 
-Codex engineers who needed the two GPU nodes or Docker hit their sandbox: it could not resolve
-the hosts, so every lane call became an escalation, and compound calls (`set -e; helper …; cat …`)
+Codex engineers who needed the two GPU nodes or Docker saw hostname-resolution failures and
+escalations. Their ww52 launch commands enabled network access and automatic approval review.
+The initial transport failure's precise cause is unconfirmed. Compound calls (`set -e; helper …; cat …`)
 were slow or refused by the automatic reviewer. The controller's ruling told the eval engineer to use
 `docker --context default`, but the console has no Docker daemon: the "Docker 29.5" it had read was a
 node's server seen through the console's current context, so the eval engineer stayed blocked.
-Rule: controller launch, "Remote effects for Codex engineers".
+Rule: controller launch, "Remote access and approvals".
 
 WW52 modelos_new_manager (12-26): a Codex engineer's helper calls to one node failed with "Could not
 resolve hostname" while calls to the other worked. The working node had a live ssh ControlMaster from

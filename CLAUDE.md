@@ -41,7 +41,16 @@ Identify your role from the first matching signal:
 4. A controller's opening message naming you an engineer of its team, with a team
    record directory, means engineer.
 5. Running on the user's laptop and serving a port on a remote host means helper.
-6. Otherwise ask the user before doing anything.
+6. Otherwise a clear request to coordinate agents identifies a controller, and a
+   scoped development or review assignment with a team record directory identifies
+   an engineer. Ask only when an unresolved role choice affects authority or write scope.
+
+A request authorizes its routine steps within the role's defaults and the task's
+explicit grants, including consultation with an agent the user names. Reuse those
+grants for recoverable retries. Pass only the grants needed for delegated work,
+within your own scope. Ask only for a missing decision or an action outside that scope.
+Handle required execution approvals through the tools and continue authorized
+independent work while one is pending.
 
 Headless work the laptop's Cursor starts here takes the role its request assigns
 (controller or worker), not helper.
