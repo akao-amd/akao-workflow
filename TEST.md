@@ -254,6 +254,12 @@ GROK_MODEL=grok-4.3 grok -p 'Reply with just OK.'
 Expect the answers, one `litellm` process after two simultaneous first launches,
 and neither key in `~/.local/share/grok-proxy/proxy.log`.
 
+After changing gemini-neon's part, or the launcher template both share, run the same with
+`--gemini-only`, `gemini-neon`, `GEMINI_NEON_MODEL=gemini-3.8-flash` and
+`~/.local/share/gemini-neon-proxy/proxy.log`, plus a multi-step tool chain (Write, Read,
+Edit, then Bash), where Gemini's thought signatures must survive the proxy. A template
+change must leave `~/.local/bin/grok` byte-identical unless grok's part changed.
+
 After changing the Codex update path, `bash utils/agent.sh --codex-only` on an existing
 install must report the old and new versions and rewrite only `~/.codex/model_catalog.json`
 (and the npm project's unchanged `.npmrc`)

@@ -483,7 +483,11 @@ calls, so `grok` starts in auto mode with Claude Code's sandbox (bubblewrap and 
 `agent.sh` installs): plain commands run unprompted, writing only in the working folders and
 reaching only the domains in `~/.local/share/grok-proxy/settings.json` (PyPI by default, not
 GitHub). Package downloads and anything outside the sandbox still ask.
-Add it to an existing install with `agent.sh --grok-only`. `agent.sh --codex-only` updates
+Add it to an existing install with `agent.sh --grok-only`. `gemini-neon` is the same on
+Google Gemini 4 Neon (`GEMINI_NEON_MODEL=gemini-3.8-flash` for Flash): the gateway serves
+Gemini only on its VertexGen path in Google's `generateContent` format, so its own proxy
+(`~/.local/share/gemini-neon-proxy`, grok's venv) listens on `127.0.0.1:4142`, with the same
+sandbox; add it with `agent.sh --gemini-only`. `agent.sh --codex-only` updates
 Codex to the latest release and regenerates its model catalog, touching nothing else;
 init skips `agent.sh` where `claude` exists. Supply the key under the
 [credential rules](CLAUDE.md#credentials).
