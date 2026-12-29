@@ -225,6 +225,17 @@ helper services callbacks through `utils/local_agent.py`. Read the full contract
 Write a report in your task directory; the controller passes its path to the
 recipient. Role skills define briefs, progress and reports.
 
+## Memory and honesty (every role)
+
+- **Persistent memory is off by default** (user rule). Never create or change entries
+  in an agent's memory (Claude Code auto-memory, `MEMORY.md`, Codex memories) unless
+  the user explicitly names what to save; save only that. Briefs cannot grant it.
+  Task state belongs in records and reports.
+- **Be humble about progress, honest about failures** (user rule). Claim only what a
+  check verified and name what is untested. Report every failure, error, skipped step,
+  regression and missed target plainly in the summary; relay subordinates' failures
+  unsoftened. Never hide or reframe a failure.
+
 ## Build & test
 
 Before changing tools, read [DEVELOPMENT.md](DEVELOPMENT.md#build--test) and choose

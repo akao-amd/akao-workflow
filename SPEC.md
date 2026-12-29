@@ -135,6 +135,16 @@ verbatim:
 > "augment akao-workflow so that html can be
 > checked in"
 
+Persistent agent memory is per-agent and unreviewed, so it drifts from the records and
+ledger; it holds only what the user names. Reports must not overstate progress or hide
+failures. Decisions (user, 2026-12-29), verbatim:
+> "Memory is by default never updated, for any agents.  Only those I mentioned
+> explicitly should go there."
+
+> "Be humble for progresses and be honest for failures.  Never hide failures."
+
+[Contract](CLAUDE.md#memory-and-honesty-every-role).
+
 Contracts: [knowledge](CLAUDE.md#knowledge-the-ledger-and-reading-lists),
 [ledger](skills/controller/SKILL.md#the-ledger).
 
