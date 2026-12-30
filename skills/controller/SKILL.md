@@ -224,7 +224,7 @@ Engineers develop or review for you on the console ([engineer skill](../engineer
 - **Launch: check, don't over-specify.** Use the default model unless the user names one
   ([ww49](../../accident_story.md#ww49-pinned-model)). Codex engineers
   (user, 12-21): `codex --profile gpt62sol -c allow_login_shell=false` only while
-  `bring-codex-back/scripts/probe_gateway.sh gpt-6.2-sol` (run 4×) names one deployment;
+  `bring-codex-back/scripts/probe_gateway.sh --stable gpt-6.2-sol` succeeds;
   otherwise `--profile gpt61sol`
   ([ww52](../../accident_story.md#yer-codex-62)). `-m` alone keeps
   the 6.1 URL. Grant writable directories up front, the team dir plus the engineer's

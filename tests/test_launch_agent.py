@@ -36,9 +36,11 @@ class LaunchAgentTests(unittest.TestCase):
         # curl for probe_gateway.sh: the n-th call answers with the n-th line "<code> <served>".
         self.probes = self.tmp / "probes"
         self.calls = self.tmp / "calls"
+        # A served name starting with "msg:" comes as a message, without a model.
         self.script("curl", '#!/bin/bash\nwhile [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; shift; done\n'
                     f'echo x >>{self.calls}\nread -r code served < <(sed -n "$(wc -l <{self.calls})p" {self.probes})\n'
-                    'printf \'{"model":"%s"}\' "$served" >"$out"; printf %s "$code"\n')
+                    'k=model; case $served in msg:*) k=message; served=${served#msg:} ;; esac\n'
+                    'printf \'{"%s":"%s"}\' "$k" "$served" >"$out"; printf %s "$code"\n')
         self.answer(*["200 a-gpt-6.2-sol"] * 12)
         codex = self.tmp / ".codex"
         codex.mkdir()
@@ -106,9 +108,8 @@ class LaunchAgentTests(unittest.TestCase):
         self.assertEqual(self.profile("codex", "ann"), "gpt62sol")
         self.assertEqual(self.calls.read_text().count("x"), 12)
         a = "200 a-gpt-6.2-sol"
-        # `200 ` is {"model":""}, for which the probe helper prints the JSON itself.
         for lines in ([a] * 11 + ["200 b-gpt-6.2-sol"], [a, "404 none"], ["000 "], ["200 "] * 12,
-                      ["200 gpt-6.2-sol is busy"] * 12, ["200 gpt-6.2-sol-unavailable"] * 12, ["200 a-gpt-6.1-sol"] * 12):
+                      ["200 msg:gpt-6.2-sol"] * 12, ["200 a-gpt-6.1-sol"] * 12):
             with self.subTest(lines):
                 self.answer(*lines)
                 self.assertEqual(self.profile("codex", "ann"), "gpt61sol")

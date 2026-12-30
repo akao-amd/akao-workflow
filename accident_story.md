@@ -34,6 +34,8 @@ A Codex engineer on gpt-6.2-sol died three times in 45 minutes with
 backends, while 6.1 used one; other controllers' Codex sessions on clients 0.176 and 0.179 failed the
 same way (yer 014), so not the client. Rule: controller "Engineers: your team", launch (gpt62sol only
 while the probe names one deployment); user ruling 12-21. Recovery tool: `team.sh respawn`.
+On 12-30 the URL still alternated (24:16 in 40 probes), and 4 of 37 runs of 4 consecutive probes
+named one backend, so the rule's 4 probes became `probe_gateway.sh --stable` (12; user, 12-30).
 
 <a id="yer-stale-key"></a>
 ### ww52 yer 004: a stale key in tmux

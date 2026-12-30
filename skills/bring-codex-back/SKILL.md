@@ -54,6 +54,7 @@ the key:
 ```bash
 bash ${AKAO_REPO_ROOT:-/root/akao-workflow}/skills/bring-codex-back/scripts/probe_gateway.sh            # likely names
 bash ${AKAO_REPO_ROOT:-/root/akao-workflow}/skills/bring-codex-back/scripts/probe_gateway.sh gpt-7-sol  # or your own
+bash ${AKAO_REPO_ROOT:-/root/akao-workflow}/skills/bring-codex-back/scripts/probe_gateway.sh --stable gpt-6.2-sol  # one backend?
 ```
 
 `200` means usable; `400 ... not found`, absent; `426`, retiring with a date in the

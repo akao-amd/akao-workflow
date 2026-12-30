@@ -35,9 +35,6 @@ set -euo pipefail
 SELF=$(readlink -f "${BASH_SOURCE[0]}")
 REPO=$(cd "$(dirname "$SELF")/.." && pwd)
 LEDGER=${AKAO_LEDGER_CLONE:-/root/script-journal}
-# The controller skill's rule says 4. On 12-30, with the URL split 24:16 between two deployments,
-# 4 of 37 runs of 4 consecutive probes named only one; no run of 8 did. Alternation ends it early.
-PROBES=12
 
 die() { echo "launch_agent.sh: $*" >&2; exit 1; }
 note() { echo "launch_agent.sh: $*" >&2; }
@@ -113,22 +110,12 @@ fi
 [ -z "$resume" ] || message=""
 
 # --- codex: which profile ---
-# gpt62sol only while every probe is served by one deployment: a conversation's encrypted
-# reasoning cannot move between deployments (accident_story.md, "Codex 6.2 sessions died").
+# gpt62sol only while its URL is served by one backend (the controller skill's rule).
 probe_62() {
-    local i code served first=""
-    for ((i = 1; i <= PROBES; i++)); do
-        read -r _ code served < <(timeout 30 bash "$REPO/skills/bring-codex-back/scripts/probe_gateway.sh" \
-            gpt-6.2-sol 2>/dev/null) || { note "gpt-6.2-sol: probe $i gave no answer"; return 1; }
-        [ "$code" = 200 ] || { note "gpt-6.2-sol: probe $i returned $code"; return 1; }
-        # Without a model in the answer the helper prints a message or JSON instead: accept only
-        # a deployment's form, [<backend>-]gpt-6.2-sol[-<date>].
-        [[ $served =~ ^([A-Za-z0-9._-]+-)?gpt-6\.2-sol(-[0-9-]+)?$ ]] ||
-            { note "gpt-6.2-sol: probe $i named no deployment"; return 1; }
-        first=${first:-$served}
-        [ "$served" = "$first" ] || { note "gpt-6.2-sol alternates: $first, $served"; return 1; }
-    done
-    note "gpt-6.2-sol: $PROBES probes, one deployment ($first)"
+    local out rc=0
+    out=$(bash "$REPO/skills/bring-codex-back/scripts/probe_gateway.sh" --stable gpt-6.2-sol 2>&1) || rc=1
+    note "$out"
+    return $rc
 }
 
 # The profile (or $2, if given and right) whose provider the saved conversation $1 used.
