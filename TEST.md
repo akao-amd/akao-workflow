@@ -26,6 +26,8 @@ python3 -B -m unittest discover -s tests -v
 The Python suite also checks tracked Markdown links/anchors, the AGENTS symlink
 and role preload budgets (`test_docs.py`), plus controller team and tmux-send
 scripts against a tmux stand-in (`test_team.py`, `test_tsend.py`).
+`test_launch_agent.py` runs `utils/launch_agent.sh` against stand-in launchers, akao and
+gateway answers; after changing its flags, also start each harness it affects once.
 
 `test_worker_push.py` exercises token-free fork pushes, internal masking,
 lease/creation races and failure cleanup using scratch Git repos and gh/remote stand-ins.

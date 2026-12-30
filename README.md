@@ -542,14 +542,19 @@ See the [artifact rationale](SPEC.md#artifacts-and-transport).
 
 ```bash
 akao doctor                          # FAIL lines name their fix; tmux/claude/InferenceX are warnings
-export AKAO_CONTROLLER=opus1         # this controller's name
-record_root="${AKAO_ARTIFACT_ROOT:-/$(date +%G)/ww$(date +%V)/controller/$AKAO_CONTROLLER}"
-mkdir -p "$record_root"
-tmux new-session -s console -n controller -c "$record_root" -e "AKAO_CONTROLLER=$AKAO_CONTROLLER" 'exec claude'
-# First message: "You are controller opus1. Load the controller skill."
+tmux new-session -s console -n controller 'bash'
+utils/launch_agent.sh claude opus1   # in that window: controller opus1 on Claude Code
+utils/launch_agent.sh codex sol1     # or controller sol1 on Codex (also grok, gemini-neon)
 ```
 
-The first message assigns the role under [role identification](CLAUDE.md#the-roles).
+`utils/launch_agent.sh` wraps the `~/.local/bin` launchers in the current terminal. It sets
+`AKAO_CONTROLLER`, creates the record root, and sends the first message, which assigns the role
+under [role identification](CLAUDE.md#the-roles). Persistent memory is off. For Codex it probes
+the gateway and picks `gpt62sol` or `gpt61sol` by the
+[controller skill's rule](skills/controller/SKILL.md#engineers-your-team), with automatic
+approval review; Claude Code starts in auto mode on the model saved by `/model`.
+`--dry-run` prints the environment and command; `--resume <id>` continues a conversation;
+`--help` lists the rest.
 Worker agents open in this console tmux session; see the
 [worker-agent procedure](skills/controller/SKILL.md#the-workers-agent).
 
