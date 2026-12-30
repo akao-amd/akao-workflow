@@ -39,6 +39,7 @@ class TeamTests(unittest.TestCase):
         }
         # The pane's idle shell after the agent exited: a bash without children.
         self.idle = subprocess.Popen(["bash", "-c", "read x"], stdin=subprocess.PIPE)
+        self.addCleanup(self.idle.stdin.close)
         self.addCleanup(self.idle.wait)
         self.addCleanup(self.idle.kill)
         # An agent the pane's shell exec'd: no children, but not a shell.
@@ -146,6 +147,67 @@ class TeamTests(unittest.TestCase):
         self.run_team("ack", self.team, "1", "2", ok=False)
         self.run_team("ack", self.team, "x", ok=False)
         self.assertEqual((self.team / "inbox/acked").read_text(), "")
+
+    def test_mission_names_identify_teams_with_the_same_engineer(self):
+        teams = []
+        for name in ("parser_recovery", "client_retries"):
+            self.team = self.team.parent / f"{len(teams) + 1:03}_{name}"
+            teams.append(self.team)
+            self.init()
+            self.launch()
+            self.assertIn(name, (self.team / "BOARD.md").read_text())
+            self.assertIn(f"session=ctl-{name} ", (self.team / "launch.log").read_text())
+        out = self.run_team("inbox", *teams).stdout
+        for team in teams:
+            self.assertIn(team.name, out)
+
+    def test_team_local_peer_exchange_is_separate_from_controller_pings(self):
+        self.init()
+        other = self.team.parent / "008_beta"
+        self.run_team("init", other, "opus", "codex")
+        helper = self.team / "bin/peer.sh"
+        subprocess.run([str(helper), "opus", "codex", "review 'requests/api.md'"],
+                       cwd=other, env=self.env, check=True)
+        self.run_team("peer", self.team, "codex", "opus", "CHANGES", "reviews/api.md")
+        self.init()  # refresh helpers without erasing the exchange
+        peers = self.team / "inbox/peers"
+        self.assertIn("opus: review 'requests/api.md'", (peers / "codex.log").read_text())
+        self.assertIn("codex: CHANGES reviews/api.md", (peers / "opus.log").read_text())
+        self.assertEqual((other / "inbox/peers/codex.log").read_text(), "")
+        self.assertEqual((self.team / "inbox/pings.log").read_text(), "")
+        self.assertFalse(self.log.exists())  # no tmux keys
+
+    def test_peer_rejects_unknown_names_self_links_and_bad_messages(self):
+        self.init()
+        (self.team / "unlisted").mkdir()
+        for bad in ("unlisted", "stranger", "reviews", "../008_beta/codex", "opus"):
+            self.run_team("peer", self.team, "opus", bad, "hello", ok=False)
+            self.run_team("peer", self.team, bad, "opus", "hello", ok=False)
+        for msg in ("", "  ", "one\ntwo", "one\rtwo"):
+            self.run_team("peer", self.team, "codex", "opus", msg, ok=False)
+        peers = self.team / "inbox/peers"
+        (peers / "codex.log").unlink()
+        (peers / "codex.log").symlink_to(peers / "opus.log")
+        self.run_team("peer", self.team, "opus", "codex", "hello", ok=False)
+        self.assertEqual((peers / "opus.log").read_text(), "")
+
+    def test_multiple_inboxes_keep_independent_ids_cursors_and_acknowledgements(self):
+        self.init()
+        other = self.team.parent / "008_beta"
+        self.run_team("init", other, "opus")
+        self.run_team("ping", self.team, "opus", "first")
+        self.run_team("ping", other, "opus", "second")
+        self.run_team("inbox", self.team)
+        out = self.run_team("inbox", self.team, other).stdout
+        first, second = out.split(f"== {other} ==")
+        self.assertIn(f"== {self.team} ==", first)
+        self.assertIn("#1 opus: first", first)
+        self.assertNotIn("NEW ", first)
+        self.assertRegex(second, r"NEW .*#1 opus: second")
+        self.run_team("ack", self.team, "1")
+        out = self.run_team("inbox", self.team, self.tmp / "missing", other, ok=False).stdout
+        self.assertNotIn("#1 opus: first", out)
+        self.assertIn("#1 opus: second", out)
 
     # launch
 

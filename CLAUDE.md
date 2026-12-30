@@ -1,49 +1,40 @@
 # akao-workflow
 
-Two Linux CLI tools and the instructions for agents using them: `akao` manages remote
-worker containers from a controller's console; `oaka` compiles worker benchmark plans
-into standalone scripts. `AGENTS.md` is a symlink to this file, so Claude and Codex
-share it.
-
-Every agent reads this file at `$AKAO_REPO_ROOT/CLAUDE.md`, then its role skill. Workers
-and engineers start outside the checkout, so their opening brief names this path. Read
-other references only when needed: [README.md](README.md) (akao, controller setup, local
-and remote agents), [oaka/README.md](oaka/README.md), [DEVELOPMENT.md](DEVELOPMENT.md)
-(code), [TEST.md](TEST.md) and [SPEC.md](SPEC.md) (decisions and reasons).
+On Linux, `akao` manages remote workers and `oaka` compiles benchmarks to scripts.
+`AGENTS.md` links here. Read `$AKAO_REPO_ROOT/CLAUDE.md`, then your role skill.
+Briefs outside the checkout name this path. As needed see [akao](README.md),
+[oaka](oaka/README.md), [development](DEVELOPMENT.md), [tests](TEST.md) and
+[design](SPEC.md).
 
 ## The roles
 
-- **Controller:** works with the user and always coordinates. It runs akao, briefs
-  workers and engineers, owns its team's assignments, integration and records, and
-  transfers artifacts. It usually runs on the console, but may run anywhere, including a
-  container. [Skill](skills/controller/SKILL.md).
-- **Worker:** runs GPU tasks in a container named `akao_<name>`, from its controller's
-  requests or directly from the user. [Skill](skills/worker/SKILL.md).
-- **Engineer:** develops or reviews code, analyses and documents in its controller's
-  team record ([why](accident_story.md#ww50-team-briefs)). [Skill](skills/engineer/SKILL.md).
-- **Helper:** the agent on the user's laptop (the personal Windows Cursor) that serves
-  agents here through a reverse-tunnelled port, `127.0.0.1:<port>` on the named host, for
-  work only the laptop can do, such as OneDrive. Only that agent is a helper, and it is
-  never an engineer. It answers to the user and follows its bridge manual, not a skill.
+- **[Controller](skills/controller/SKILL.md)** coordinates from anywhere, usually
+  the console. Runs akao, briefs teams and workers, owns assignments, integration,
+  records and transfers.
+- **[Worker](skills/worker/SKILL.md)** runs GPU tasks in `akao_<name>`.
+- **[Engineer](skills/engineer/SKILL.md)** develops and reviews code, analyses and
+  documents with teammates ([why](accident_story.md#ww50-team-briefs)).
+- **[Granter](skills/granter/SKILL.md)** answers delegated one-time permission
+  prompts in named engineer panes within existing grants.
+- **Helper** is exclusively the user's personal Windows Cursor serving laptop work
+  such as OneDrive through a reverse tunnel at `127.0.0.1:<port>` on the named host.
+  It follows the user's bridge manual and is never an engineer.
 
-Workers and engineers are subordinates of the controller that briefed them, or of the
-user when the user briefs them directly. A role grants nothing beyond its skill's
-defaults: GPUs, hosts, ssh, Docker, helper scripts and pushes come from the brief's
-explicit grants ([why](accident_story.md#ww50-engineer-gpus)).
+Workers, engineers and granters answer to whoever briefed them (controller or user).
+Beyond skill defaults, GPUs, hosts, ssh, Docker, helpers and pushes require explicit
+grants ([why](accident_story.md#ww50-engineer-gpus)).
 
-Identify your role from the first matching signal:
+First match wins:
 
-1. The user's explicit declaration wins (former names: syncer = controller; team
-   developer or reviewer = engineer). A supplied controller name, or
-   `$AKAO_CONTROLLER`, identifies its record directory.
-2. An instruction to load the controller skill means controller.
-3. A controller's opening message naming your `akao_<name>` container means worker.
-4. A controller's opening message naming you an engineer of its team, with a team
-   record directory, means engineer.
-5. Running on the user's laptop and serving a port on a remote host means helper.
-6. Otherwise a clear request to coordinate agents identifies a controller, and a
-   scoped development or review assignment with a team record directory identifies
-   an engineer. Ask only when an unresolved role choice affects authority or write scope.
+1. User declaration (syncer = controller, team developer or reviewer = engineer).
+   The controller name or `$AKAO_CONTROLLER` identifies its record directory.
+2. Instructions to load the controller skill mean controller.
+3. A controller's opening names your `akao_<name>` for worker, or explicitly
+   assigns engineer or granter with a record directory.
+4. Serving a remote port from the user's laptop means helper.
+5. Otherwise a request to coordinate agents identifies a controller, a scoped
+   development or review task with a team record directory an engineer. Ask only
+   when ambiguity affects authority or write scope.
 
 A request authorizes its routine steps within the role's defaults and the task's
 explicit grants, including consultation with an agent the user names. Reuse those
@@ -67,7 +58,7 @@ Your **artifact root** holds your numbered task directories:
 - A controller uses `/<year>/<work_week>/controller/<name>/` when named (pass the name
   to akao as `AKAO_CONTROLLER=<name>`), otherwise the week's shared `controller/`
   ([why](accident_story.md#ww48-record-collisions)).
-- An engineer works in its directory of the team record, named by its brief.
+- Engineers and granters use their own directories in the records their briefs name.
 
 ```text
 /<year>/<work_week>/<container_name>/<NNNN>_<description>/  worker task
@@ -113,7 +104,7 @@ The archive under `/<year>` is **cold evidence**. Curated knowledge lives in the
   beyond the list, and why) and, when a result is worth remembering, `CARD.md` in their
   task or engineer directory. The templates are beside the reading list's.
 - **Only controllers write the ledger**, from a sparse clone at `/root/script-journal`
-  ([The ledger](skills/controller/SKILL.md#the-ledger)). Workers and engineers never edit it.
+  ([The ledger](skills/controller/SKILL.md#the-ledger)). No other role edits it.
 - **Same path everywhere:** `/2026/X` on any host is `2026/X` in the journal and in the
   user's laptop copy. Cite evidence that way, with the origin host.
 

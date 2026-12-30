@@ -1,10 +1,10 @@
 ---
 name: controller
-description: Manages remote worker containers from the akao console, coordinates teams of engineers, briefs their agents with reading lists, maintains the ledger, transfers artifacts, and records commands. Use when assigned the controller role; launching, refreshing, opening, briefing, or retiring workers or engineers; reproducing an InferenceX config with akao mirror; transferring worker results; or writing a daily summary. An explicit role assignment takes precedence over these task triggers.
+description: Manages remote worker containers from the akao console, coordinates engineer teams and delegated prompt review by granters, briefs their agents with reading lists, maintains the ledger, transfers artifacts, and records commands. Use when assigned the controller role; launching, refreshing, opening, briefing, or retiring workers or engineers; reproducing an InferenceX config with akao mirror; transferring worker results; or writing a daily summary. An explicit role assignment takes precedence over these task triggers.
 license: "Copyright © Advanced Micro Devices, Inc., or its affiliates. All rights reserved."
 metadata:
   author: akao
-  version: "2.12.0"
+  version: "2.13.0"
   category: development
   tags: ["controller", "akao", "worker", "engineer", "team", "tmux"]
 compatibility:
@@ -198,14 +198,21 @@ that change no acceptance criterion need no review round.
 
 ## Engineers: your team
 
-Engineers develop or review for you on the console ([engineer skill](../engineer/SKILL.md)).
+Name each team for its mission, e.g. `parser_recovery`. Each team develops a
+unit together and [reviews changes internally](../engineer/SKILL.md#reviews).
+Route dependencies yourself unless you explicitly direct cross-team contact.
+Before running multiple teams or delegating prompts, read
+[Team coordination](teams.md). A [granter](../granter/SKILL.md) can answer one-time
+permission prompts for designated engineers within a written grant. Worker window
+exceptions stay with you.
+
 `scripts/team.sh init <root>/<NNN>_<team> <engineer>...` creates the team record:
 
 ```text
 <root>/<NNN>_<team>/
   BRIEF.md            the current brief; keep every issued version as brief/v<k>.md
-  BOARD.md            yours alone: assignments (owner, write scope), request queue, results
-  requests/ results/ reviews/ questions/ inbox/   bin/ (ping.sh, team helper scripts)
+  BOARD.md            controller only (owners, write scopes, reviewers, queue, results)
+  requests/ results/ reviews/ questions/ inbox/   bin/ (ping.sh, peer.sh, team helpers)
   <engineer>/         that engineer's notes: ACK, STATUS, NOTE, READ_LOG, CARD
 <root>/repos/<repo>/<team>-<engineer>/    engineers' worktrees, never inside the team dir
 ```
@@ -277,11 +284,11 @@ schedules ([modelos_research](../../accident_story.md#modelos-context)).
   and pins that a harness parses only through a team script that checks each line with
   the consumer's own parser and refuses empty digests and free-text ids. Never
   hand-append ([why](../../accident_story.md#modelos-approvals)).
-- **Read the inbox with `team.sh inbox <team dir>` every tick**; acknowledge handled
-  messages with `team.sh ack <team dir> <n>...`. `inbox` stores the read position from
-  the lines it showed ([why](../../accident_story.md#modelos-inbox)). Pings no longer wake
-  you: between ticks, also watch `inbox/pings.log` (for example a `tail -F` monitor) so a
-  stability ping is read at once.
+- **Read all active inboxes every tick** with `team.sh inbox <team dir>...`.
+  Acknowledge handled messages with `team.sh ack <team dir> <n>...`. The read
+  position covers only the [lines shown](../../accident_story.md#modelos-inbox).
+  Pings do not wake you. Watch each `inbox/pings.log` between ticks (e.g. with
+  `tail -F`) to catch stability events immediately.
 - **Grant recurring permissions once, in writing**, on the board with scope and date
   (removing one's own stale files by literal path, rerunning an unchanged rehearsal),
   so that engineers stop waiting for them.

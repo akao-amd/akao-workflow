@@ -1,34 +1,36 @@
 #!/bin/bash
-# team.sh: an engineer team's record, launches, pings and inbox (controller skill, "Engineers").
+# team.sh: a team's record, launches, pings and inbox (controller skill, "Engineers").
 #
-#   team.sh init   <team dir> <engineer>...
+#   team.sh init   <team dir> <agent>...
 #       Create the layout (idempotent): BOARD.md, brief/ requests/ results/ reviews/
-#       questions/ inbox/ bin/, one notes dir per engineer, and bin/ping.sh for the brief.
-#   team.sh launch <team dir> <engineer> <workdir> [--session <s>] [--force-key] -- <agent command>...
-#       Run the agent in tmux window <engineer> of session <s> (default <controller>-<team>),
+#       questions/ inbox/ bin/, one notes dir per agent, bin/ping.sh and bin/peer.sh.
+#   team.sh launch <team dir> <agent> <workdir> [--session <s>] [--force-key] -- <agent command>...
+#       Run the agent in tmux window <agent> of session <s> (default <controller>-<team>),
 #       as the window's command, so no login shell starts; `exec bash` follows it.
 #       First check that the tmux server's AMD_LLM_API_KEY equals this shell's: a new window
 #       inherits the server's environment, which can be stale. Values are never printed;
 #       only lengths. The command is recorded in <team dir>/launch.log and, for respawn, in
 #       <controller root>/.<team dir name>.launch.log, outside what engineers may write.
-#   team.sh respawn <team dir> <engineer> [--force-key] [--no-open] [--new-session]
+#   team.sh respawn <team dir> <agent> [--force-key] [--no-open] [--new-session]
 #                   [--ignore-recorded-window] [--dir <workdir>] [-- <agent command>...]
 #       After an agent exits or crashes (Claude or Codex alike), rerun its last recorded command
 #       (or the one after --, for example a changed Codex profile) in its window: same window,
 #       found by id even if renamed (moved elsewhere, it must be idle), same directory, a
 #       fresh conversation; key checks as for
-#       launch. Then send brief/open_<engineer>.txt with tsend.sh once the pane shows an input
+#       launch. Then send brief/open_<agent>.txt with tsend.sh once the pane shows an input
 #       row (up to RESPAWN_WAIT s, default 90). Refuses, changing nothing, while any pane of the
 #       window runs anything but an idle shell, when that cannot be read, and when the session
 #       is gone (unless --new-session). With no controller record (teams launched before it),
 #       give --dir and the command.
 #   team.sh ping   <team dir> <you> <message>...
 #       Append one numbered line to inbox/pings.log. Content goes in files; the line names them.
-#   team.sh inbox  <team dir>
+#   team.sh peer   <team dir> <you> <teammate> <message>...
+#       Notify a teammate in inbox/peers/<teammate>.log without paging the controller.
+#   team.sh inbox  <team dir>...
 #       Print unacknowledged messages, marking those after the last read as NEW, and store the
 #       read position as the line count of the snapshot just read (not when notes are written).
 #   team.sh ack    <team dir> <n>...
-#       Mark messages handled.
+#       Mark messages handled in that team only.
 #
 # TEAM_TZ sets the timestamps' zone (default Asia/Shanghai, the user's).
 set -euo pipefail
@@ -40,7 +42,7 @@ RESERVED=" brief requests results reviews questions inbox bin BRIEF.md BOARD.md 
 PLACEHOLDERS=" your-api-key-here "
 
 die() { echo "team.sh: $*" >&2; exit 1; }
-usage() { sed -n '2,33p' "$SELF" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,/^set -euo/p' "$SELF" | sed '$d; s/^# \{0,1\}//' >&2; exit 2; }
 now() { TZ=${TEAM_TZ:-Asia/Shanghai} date '+%m-%d %H:%M %Z'; }
 
 team_dir() {
@@ -50,7 +52,7 @@ team_dir() {
 
 check_name() {
     [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "'$1' is not a plain name (letters, digits, . _ -)"
-    [[ $RESERVED != *" $1 "* ]] || die "'$1' is a team record name, not an engineer"
+    [[ $RESERVED != *" $1 "* ]] || die "'$1' is a team record name, not an agent"
 }
 
 # Run "$@" holding the inbox lock.
@@ -64,34 +66,41 @@ locked() {
 
 cmd_init() {
     [ $# -ge 2 ] || usage
-    local t=$1; shift
+    local t=$1 e sub; shift
     mkdir -p "$t"
     t=$(team_dir "$t")
     for e in "$@"; do
         check_name "$e"
+        [ ! -L "$t/$e" ] || die "$t/$e is a symlink"
         [ ! -e "$t/$e" ] || [ -d "$t/$e" ] || die "$t/$e exists and is not a directory"
     done
     mkdir -p "$t"/{brief,requests,results,reviews,questions,inbox,bin}
+    [ ! -L "$t/inbox" ] && [ ! -L "$t/inbox/peers" ] || die "symlinked inbox"
+    mkdir -p "$t/inbox/peers"
     touch "$t/inbox/pings.log" "$t/inbox/acked"
-    local e
-    for e in "$@"; do mkdir -p "$t/$e"; done
+    for e in "$@"; do
+        mkdir -p "$t/$e"
+        [ ! -L "$t/inbox/peers/$e.log" ] || die "symlinked peer log"
+        touch "$t/inbox/peers/$e.log"
+    done
     if [ ! -e "$t/BOARD.md" ]; then
         {
             echo "# BOARD — team $(basename "$t") (the controller writes this file)"
-            echo "| owner | assignment | write scope | state |"
-            echo "|---|---|---|---|"
-            for e in "$@"; do echo "| $e | | | |"; done
+            echo "| owner | assignment | write scope | reviewer | state |"
+            echo "|---|---|---|---|---|"
+            for e in "$@"; do echo "| $e | | | | |"; done
             echo
-            echo "Inbox: inbox/pings.log; \`team.sh inbox\` lists unacknowledged messages, \`team.sh ack <n>\`."
+            echo "Use \`team.sh inbox <dir>\` and \`team.sh ack <dir> <n>\` for controller pings."
         } >"$t/BOARD.md"
     fi
-    cat >"$t/bin/ping.sh" <<EOF
+    for sub in ping peer; do
+        cat >"$t/bin/$sub.sh" <<EOF
 #!/bin/bash
-# ping.sh <you> <message>: one numbered line to the controller's inbox; the message names a file.
-exec bash $(printf '%q' "$SELF") ping $(printf '%q' "$t") "\$@"
+exec bash $(printf '%q' "$SELF") $sub $(printf '%q' "$t") "\$@"
 EOF
-    chmod +x "$t/bin/ping.sh"
-    echo "team $t: engineers $*; ping with $t/bin/ping.sh <you> <message>"
+        chmod +x "$t/bin/$sub.sh"
+    done
+    echo "team $t: agents $*; ping with $t/bin/ping.sh <you> <message>"
 }
 
 append_ping() {
@@ -102,16 +111,41 @@ append_ping() {
     echo "queued for the controller as #$n"
 }
 
+check_message() {
+    [[ -n ${1//[[:space:]]/} ]] || die "empty message"
+    [[ $1 != *$'\n'* && $1 != *$'\r'* ]] || die "one line only: put content in a file and name it"
+}
+
 cmd_ping() {
     [ $# -ge 3 ] || usage
-    local t you=$2 msg
+    local t you=$2
     t=$(team_dir "$1"); shift 2
     check_name "$you"
-    [ -d "$t/$you" ] || die "'$you' is not an engineer of $t"
-    msg="$*"
-    [[ -n ${msg//[[:space:]]/} ]] || die "empty message"
-    [[ $msg != *$'\n'* && $msg != *$'\r'* ]] || die "one line only: put content in a file and name it"
-    locked "$t" append_ping "$t" "$you" "$msg"
+    [ -d "$t/$you" ] || die "'$you' is not an agent of $t"
+    check_message "$*"
+    locked "$t" append_ping "$t" "$you" "$*"
+}
+
+# Guard against accidental delivery through links to another team. Names do not authenticate senders.
+append_peer() {
+    local t=$1 from=$2 to=$3 msg=$4 e
+    [ ! -L "$t/inbox/peers" ] || die "symlinked peer directory"
+    for e in "$from" "$to"; do
+        check_name "$e"
+        [[ -d $t/$e && ! -L $t/$e && -f $t/inbox/peers/$e.log && ! -L $t/inbox/peers/$e.log ]] ||
+            die "'$e' is not a registered teammate of $t (run team.sh init)"
+    done
+    [ "$from" != "$to" ] || die "choose another teammate"
+    check_message "$msg"
+    printf '%s %s: %s\n' "$(now)" "$from" "$msg" >>"$t/inbox/peers/$to.log"
+}
+
+cmd_peer() {
+    [ $# -ge 4 ] || usage
+    local t from=$2 to=$3
+    t=$(team_dir "$1"); shift 3
+    [ ! -L "$t/inbox" ] || die "symlinked inbox"
+    locked "$t" append_peer "$t" "$from" "$to" "$*"
 }
 
 read_inbox() {
@@ -134,9 +168,19 @@ read_inbox() {
 }
 
 cmd_inbox() {
-    [ $# -eq 1 ] || usage
-    local t; t=$(team_dir "$1")
-    locked "$t" read_inbox "$t"
+    [ $# -ge 1 ] || usage
+    local dir t failed=0
+    for dir in "$@"; do
+        if ! t=$(team_dir "$dir"); then failed=1; continue; fi
+        if [[ ! -f $t/inbox/pings.log || ! -f $t/inbox/acked ]]; then
+            echo "team.sh: incomplete inbox in $t" >&2
+            failed=1
+            continue
+        fi
+        [ "$#" -eq 1 ] || printf '== %s ==\n' "$t"
+        locked "$t" read_inbox "$t"
+    done
+    return "$failed"
 }
 
 append_acks() {
@@ -225,7 +269,7 @@ cmd_launch() {
     done
     [ $# -ge 1 ] || die "no agent command after --"
     check_name "$eng"
-    [ -d "$t/$eng" ] || die "'$eng' is not an engineer of $t (team.sh init $t $eng)"
+    [ -d "$t/$eng" ] || die "'$eng' is not an agent of $t (team.sh init $t $eng)"
     [ -d "$dir" ] || die "no workdir $dir"
     dir=$(cd "$dir" && pwd)
     if [ -z "$session" ]; then
@@ -290,7 +334,7 @@ unq() {
     printf '%s' "$out"
 }
 
-# Set L_SESSION, L_WINDOW, L_DIR, L_CMD from <engineer>'s last entry in a launch log. Entries name the
+# Set L_SESSION, L_WINDOW, L_DIR, L_CMD from <agent>'s last entry in a launch log. Entries name the
 # directory as `dirq=<%q word>`, which has no unescaped space, so the command (the rest of
 # the line) may contain anything, " cmd=" included. Older entries wrote `dir=<raw path>`:
 # for those the first " cmd=" ends the path.
@@ -365,7 +409,7 @@ cmd_respawn() {
         esac
     done
     check_name "$eng"
-    [ -d "$t/$eng" ] || die "'$eng' is not an engineer of $t"
+    [ -d "$t/$eng" ] || die "'$eng' is not an agent of $t"
     local log session="" wid="" dir="" cmd="" a
     local L_SESSION="" L_WINDOW="" L_DIR="" L_CMD=""
     log=$(private_log "$t")
@@ -453,6 +497,7 @@ case $sub in
     launch) cmd_launch "$@" ;;
     respawn) cmd_respawn "$@" ;;
     ping) cmd_ping "$@" ;;
+    peer) cmd_peer "$@" ;;
     inbox) cmd_inbox "$@" ;;
     ack) cmd_ack "$@" ;;
     -h|--help|help) usage ;;

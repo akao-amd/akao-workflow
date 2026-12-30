@@ -119,6 +119,13 @@ Transport preserves grants and exact targets/sessions. Callback callers yield to
 servicing conversation to avoid deadlock. Runtime credentials avoid recorded literals
 and false assumptions of shared private paths.
 
+[Teams](skills/controller/teams.md) scope peer review and communication to one unit.
+Local message numbers and engineer names can repeat across teams. A single controller
+owns dependencies and integration so engineers need no access to sibling records.
+A [granter](skills/granter/SKILL.md) can keep an engineer moving when its harness asks
+again about an authorized operation. Separate delegation records keep the requester
+from defining its own permission scope. The model name grants no authority.
+
 Helper decision (user, 2026-12-10), verbatim:
 > "an agent on my laptop
 > offering service through a port here is not a engineer, but a helper"

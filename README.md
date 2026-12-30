@@ -561,6 +561,14 @@ its profile and matching gateway provider.
 Worker agents open in this console tmux session; see the
 [worker-agent procedure](skills/controller/SKILL.md#the-workers-agent).
 
+### Coordinating engineer teams
+
+One controller can run several [teams](skills/controller/teams.md). Each team
+develops and reviews its own changes. The controller coordinates dependencies,
+reads all team inboxes and integrates reviewed commits. An optional
+[granter](skills/granter/SKILL.md) can resolve routine permission prompts for
+designated engineers, including Grok and Gemini in a host harness.
+
 ## `oaka` (inside a worker)
 
 Draft and edit a plan, validate it, then compile and run its standalone scripts:
