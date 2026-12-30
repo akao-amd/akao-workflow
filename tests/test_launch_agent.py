@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -118,6 +119,30 @@ class LaunchAgentTests(unittest.TestCase):
         self.assertEqual(self.profile("--model", "gpt61sol", "codex", "ann"), "gpt61sol")
         self.assertFalse(self.calls.exists())
         self.assertIn("no Codex profile", self.run_it("--model", "nope", "codex", "ann", ok=False).stderr)
+
+    def test_setup_writes_an_astra_profile_with_its_matching_gateway(self):
+        p = subprocess.run(["bash", "-c",
+                            'source "$1"; setup_codex_model_catalog() { :; }; setup_codex_config',
+                            "bash", str(ROOT / "utils/agent.sh")],
+                           capture_output=True, text=True, env=self.env)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        codex = self.tmp / ".codex"
+        cfg = tomllib.loads((codex / "config.toml").read_text())
+        profile = tomllib.loads((codex / "gpt63astra.config.toml").read_text())
+        self.assertEqual(profile["model"], "gpt-6.3-astra")
+        provider = cfg["model_providers"][profile["model_provider"]]
+        self.assertEqual(provider["base_url"], f'https://llm-api.amd.com/openai/{profile["model"]}')
+        self.assertEqual(provider["wire_api"], "responses")
+        self.assertEqual(provider["query_params"], {"api-version": "2025-04-01-preview"})
+        self.assertEqual(provider["env_http_headers"], {"Ocp-Apim-Subscription-Key": "AMD_LLM_API_KEY"})
+        self.assertEqual(cfg["model"], "gpt-6.1-sol")
+        self.assertEqual(self.profile("--model", "gpt-6.3-astra", "codex", "ann"), "gpt63astra")
+        self.assertEqual(self.profile("--model", "gpt63astra", "codex", "ann"), "gpt63astra")
+        self.assertFalse(self.calls.exists())
+        self.saved(profile["model_provider"])
+        self.assertEqual(self.profile("--resume", SID, "codex", "ann"), "gpt63astra")
+        self.assertEqual(self.profile("--resume", SID, "--model", "gpt-6.3-astra", "codex", "ann"), "gpt63astra")
+        self.assertFalse(self.calls.exists())
 
     def test_codex_flags_and_writable_roots(self):
         argv = self.started("codex", "ann")["argv"]

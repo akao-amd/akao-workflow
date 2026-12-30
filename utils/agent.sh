@@ -450,6 +450,13 @@ wire_api = "responses"
 query_params = { api-version = "2025-04-01-preview" }
 env_http_headers = { "Ocp-Apim-Subscription-Key" = "AMD_LLM_API_KEY" }
 
+[model_providers.gpt63astra_gateway]
+name = "AMD LLM Gateway - GPT-6.3-Astra"
+base_url = "https://llm-api.amd.com/openai/gpt-6.3-astra"
+wire_api = "responses"
+query_params = { api-version = "2025-04-01-preview" }
+env_http_headers = { "Ocp-Apim-Subscription-Key" = "AMD_LLM_API_KEY" }
+
 # o3 is being retired on the gateway (announced for 2026-10-15).
 
 [model_providers.amd_gateway]
@@ -485,13 +492,14 @@ EOF
     done <<'EOF'
 gpt61sol gpt-6.1-sol gpt61sol_gateway
 gpt62sol gpt-6.2-sol gpt62sol_gateway
+gpt63astra gpt-6.3-astra gpt63astra_gateway
 gpt5 gpt-5-codex gpt5_gateway
 o3 o3 amd_gateway
 claude Claude-Sonnet-4 babel_gateway
 gemini gemini-2.5-pro babel_gateway
 EOF
 
-    print_success "Codex config: $HOME/.codex/config.toml, profiles: ~/.codex/{gpt61sol,gpt62sol,gpt5,o3,claude,gemini}.config.toml"
+    print_success "Codex config: $HOME/.codex/config.toml, profiles: ~/.codex/{gpt61sol,gpt62sol,gpt63astra,gpt5,o3,claude,gemini}.config.toml"
 }
 
 setup_claude_config() {
@@ -937,6 +945,7 @@ Required:
 
 Sample commands:
   codex
+  codex --profile gpt63astra
   codex --profile gpt5
   codex --profile o3
   claude
@@ -947,7 +956,7 @@ Sample commands:
   GEMINI_NEON_MODEL=gemini-3.8-flash gemini-neon
 
 Codex profiles:
-  gpt61sol (default), gpt5, o3, claude (Babel @ localhost:5000), gemini (Babel)
+  gpt61sol (default), gpt62sol, gpt63astra, gpt5, o3, claude (Babel @ localhost:5000), gemini (Babel)
   Switch models with --profile, not /model: each gateway model has its own URL.
   After editing ~/.codex by hand: codex app-server daemon restart, then restart codex.
 

@@ -555,6 +555,9 @@ the gateway and picks `gpt62sol` or `gpt61sol` by the
 approval review; Claude Code starts in auto mode on the model saved by `/model`.
 `--dry-run` prints the environment and command; `--resume <id>` continues a conversation;
 `--help` lists the rest.
+Select GPT-6.3-Astra explicitly with
+`utils/launch_agent.sh --model gpt-6.3-astra codex general`; `utils/agent.sh` setup writes
+its profile and matching gateway provider.
 Worker agents open in this console tmux session; see the
 [worker-agent procedure](skills/controller/SKILL.md#the-workers-agent).
 

@@ -5,10 +5,12 @@
 #
 #   launch_agent.sh codex rocm_updater        a named controller on Codex
 #   launch_agent.sh claude rocm_updater       the same on Claude Code
+#   launch_agent.sh --model gpt-6.3-astra codex general
 #   launch_agent.sh --dry-run codex x         print the environment and command, start nothing
 #
 # Options:
-#   --model <m>     codex: a profile (gpt61sol, gpt62sol, ...), which skips the probe;
+#   --model <m>     codex: a profile (gpt61sol, gpt62sol, gpt63astra, ...) or gpt-6.3-astra,
+#                   which selects gpt63astra; an explicit choice skips the probe;
 #                   others: the harness's model name
 #   --resume <id>   resume that exact conversation; no opening message is sent. Codex keeps the
 #                   provider the conversation started on, since another deployment cannot
@@ -151,6 +153,8 @@ PY
 # --- the command ---
 args=()
 if [ "$harness" = codex ]; then
+    # Codex profile names cannot contain dots; accept the Astra model name as an alias.
+    case $model in gpt-6.3-astra) model=gpt63astra ;; esac
     if [ -n "$resume" ]; then profile=$(resumed_profile "$resume" "$model")
     elif [ -n "$model" ]; then profile=$model
     elif probe_62; then profile=gpt62sol
